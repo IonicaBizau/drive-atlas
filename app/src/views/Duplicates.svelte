@@ -1,0 +1,247 @@
+<script lang="ts">
+  import { SvelteMap } from "svelte/reactivity";
+  import { api, type Group, type Item, type Overview } from "../lib/api";
+  import { bytes, count, debounce, plural } from "../lib/format";
+  import { toast, ui } from "../lib/state.svelte";
+  import { trashItems } from "../lib/actions";
+  import GroupCard from "../components/GroupCard.svelte";
+  import Icon from "../components/Icon.svelte";
+
+  const PAGE = 40;
+  let groups = $state<Group[]>([]);
+  let ov = $state<Overview | null>(null);
+  let loading = $state(false);
+  let done = $state(false);
+  let q = $state("");
+  let sort = $state("wasted");
+  let minSize = $state<number | null>(null);
+  const selected = new SvelteMap<string, Item>();
+  let expandAll = $state(false);
+
+  const query = () => ({
+    kind: ui.dupes.kind,
+    category: ui.dupes.category,
+    volume_id: ui.dupes.volumeId,
+    min_size: minSize,
+    q: q || null,
+    sort,
+  });
+
+  async function load(reset: boolean) {
+    if (loading) return;
+    loading = true;
+    try {
+      const page = await api.groups({ ...query(), limit: PAGE, offset: reset ? 0 : groups.length });
+      groups = reset ? page : [...groups, ...page];
+      done = page.length < PAGE;
+    } catch (e) {
+      toast("error", "Couldn't load duplicates", String(e));
+    } finally {
+      loading = false;
+    }
+  }
+
+  $effect(() => {
+    ui.version;
+    ui.dupes.kind;
+    ui.dupes.category;
+    ui.dupes.volumeId;
+    sort;
+    minSize;
+    load(true);
+    api.overview().then((o) => (ov = o));
+  });
+  const reloadDebounced = debounce(() => load(true), 200);
+
+  let sentinel = $state<HTMLElement>();
+  $effect(() => {
+    if (!sentinel) return;
+    const io = new IntersectionObserver((e) => {
+      if (e[0].isIntersecting && !done && !loading) load(false);
+    });
+    io.observe(sentinel);
+    return () => io.disconnect();
+  });
+
+  const selBytes = $derived([...selected.values()].reduce((a, i) => a + i.size, 0));
+
+  type Rule = "newest" | "oldest" | "shortest" | "longest" | "volume";
+  let keepVolume = $state<number | null>(null);
+
+  /** Select every copy except one to keep, per loaded group. */
+  function smartSelect(rule: Rule) {
+    selected.clear();
+    for (const g of groups) {
+      const cands = g.entries.filter((e) => !e.covered);
+      if (cands.length < 2 && !g.entries.some((e) => e.covered)) continue;
+      let keep: Item | undefined;
+      const sorted = [...cands];
+      if (rule === "newest") sorted.sort((a, b) => b.mtime - a.mtime);
+      if (rule === "oldest") sorted.sort((a, b) => a.mtime - b.mtime);
+      if (rule === "shortest") sorted.sort((a, b) => a.rel_path.length - b.rel_path.length);
+      if (rule === "longest") sorted.sort((a, b) => b.rel_path.length - a.rel_path.length);
+      if (rule === "volume") {
+        keep = sorted.find((e) => e.volume_id === keepVolume);
+        if (!keep) continue; // no copy on that drive: leave the group alone
+      }
+      // If some copy lives inside a duplicate folder, that one is kept implicitly.
+      const covered = g.entries.some((e) => e.covered);
+      keep = keep ?? (covered ? undefined : sorted[0]);
+      for (const e of cands) if (e !== keep && e.online) selected.set(`${e.kind}:${e.id}`, e);
+    }
+    expandAll = true;
+    if (!selected.size) toast("info", "Nothing to select", "No removable copies match that rule on connected drives.");
+  }
+
+  async function trashSelected() {
+    if (await trashItems([...selected.values()])) selected.clear();
+  }
+
+  async function findDupes() {
+    try {
+      await api.startDupes();
+      ui.job = { kind: "dupes", progress: null, started: Date.now() };
+    } catch (e) {
+      toast("error", "Can't start", String(e));
+    }
+  }
+</script>
+
+<div class="page">
+  <div class="page-head">
+    <div>
+      <h1>Duplicates</h1>
+      <div class="sub">
+        {#if ov}
+          {bytes(ov.wasted_bytes)} reclaimable · {plural(ov.dir_groups, "duplicate folder")} · {plural(ov.file_groups, "duplicate file set")}
+        {/if}
+      </div>
+    </div>
+    <div class="spacer"></div>
+    <button class="btn" disabled={!!ui.job} onclick={findDupes}><Icon name="refresh" size={16} /> Check again</button>
+  </div>
+
+  <div class="toolbar card">
+    <div class="seg">
+      <button class:on={ui.dupes.kind === null} onclick={() => (ui.dupes.kind = null)}>All</button>
+      <button class:on={ui.dupes.kind === "dir"} onclick={() => (ui.dupes.kind = "dir")}><Icon name="folder" size={14} /> Folders</button>
+      <button class:on={ui.dupes.kind === "file"} onclick={() => (ui.dupes.kind = "file")}><Icon name="file" size={14} /> Files</button>
+    </div>
+    <input type="search" placeholder="Filter by name…" bind:value={q} oninput={reloadDebounced} style="width:180px" />
+    <select bind:value={ui.dupes.volumeId}>
+      <option value={null}>All drives</option>
+      {#each ov?.volumes ?? [] as v}<option value={v.id}>{v.label}</option>{/each}
+    </select>
+    <select bind:value={ui.dupes.category}>
+      <option value={null}>All types</option>
+      {#each ov?.categories ?? [] as c}<option value={c.name}>{c.name}</option>{/each}
+    </select>
+    <select bind:value={minSize}>
+      <option value={null}>Any size</option>
+      <option value={1_000_000}>≥ 1 MB</option>
+      <option value={10_000_000}>≥ 10 MB</option>
+      <option value={100_000_000}>≥ 100 MB</option>
+      <option value={1_000_000_000}>≥ 1 GB</option>
+    </select>
+    <div class="spacer"></div>
+    <select bind:value={sort}>
+      <option value="wasted">Most space</option>
+      <option value="size">Largest item</option>
+      <option value="copies">Most copies</option>
+      <option value="name">Name</option>
+    </select>
+  </div>
+
+  <div class="smart">
+    <Icon name="sparkles" size={15} />
+    <span class="muted">Smart select — keep one copy and select the rest:</span>
+    <button class="btn sm" onclick={() => smartSelect("newest")}>Keep newest</button>
+    <button class="btn sm" onclick={() => smartSelect("oldest")}>Keep oldest</button>
+    <button class="btn sm" onclick={() => smartSelect("shortest")}>Keep shortest path</button>
+    <select class="sm" bind:value={keepVolume} onchange={() => keepVolume !== null && smartSelect("volume")}>
+      <option value={null}>Keep the copy on…</option>
+      {#each ov?.volumes ?? [] as v}<option value={v.id}>{v.label}</option>{/each}
+    </select>
+  </div>
+
+  {#if !loading && groups.length === 0}
+    <div class="card empty">
+      <Icon name="check" size={30} />
+      <h2>No duplicates here</h2>
+      <div>Try other filters, or run a duplicate check after indexing more drives.</div>
+    </div>
+  {:else}
+    <div class="list">
+      {#each groups as g, i (g.kind + g.hash)}
+        <GroupCard group={g} {selected} open={expandAll || i === 0} />
+      {/each}
+      {#if loading}
+        {#each [1, 2, 3] as _}<div class="skeleton" style="height:66px"></div>{/each}
+      {/if}
+      <div bind:this={sentinel} style="height:1px"></div>
+    </div>
+  {/if}
+</div>
+
+{#if selected.size}
+  <div class="footer fade-up">
+    <div class="ft card">
+      <div>
+        <div style="font-weight:650">{count(selected.size)} selected</div>
+        <div class="muted" style="font-size:12.5px">{bytes(selBytes)} will be freed</div>
+      </div>
+      <div class="spacer"></div>
+      <button class="btn" onclick={() => selected.clear()}>Clear</button>
+      <button class="btn danger" onclick={trashSelected}><Icon name="trash" size={15} /> Move to Trash</button>
+    </div>
+  </div>
+{/if}
+
+<style>
+  .toolbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px;
+    margin-bottom: 12px;
+    flex-wrap: wrap;
+  }
+  .smart {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 4px 16px;
+    font-size: 13px;
+    flex-wrap: wrap;
+    color: var(--accent-text);
+  }
+  select.sm {
+    height: 28px;
+    font-size: 13px;
+    border-radius: 8px;
+  }
+  .list {
+    display: grid;
+    gap: 10px;
+    padding-bottom: 90px;
+  }
+  .footer {
+    position: fixed;
+    left: 236px;
+    right: 0;
+    bottom: 18px;
+    display: flex;
+    justify-content: center;
+    pointer-events: none;
+    z-index: 20;
+  }
+  .ft {
+    pointer-events: auto;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: min(720px, calc(100% - 64px));
+    padding: 12px 14px 12px 20px;
+    box-shadow: var(--shadow-lg);
+  }
+</style>

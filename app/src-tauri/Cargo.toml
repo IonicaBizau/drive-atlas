@@ -1,0 +1,17 @@
+[package]
+name = "drive-atlas"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "DriveAtlas — index all your drives, search them offline, free up space"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+atlas-core = { path = "../../crates/core" }
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tauri = { version = "2", features = ["protocol-asset"] }
+tauri-plugin-dialog = "2"

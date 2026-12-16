@@ -1,0 +1,436 @@
+//! Space statistics and duplicate group listings, computed from the index
+//! (so they also cover drives that are not connected).
+
+use crate::index::{Db, VolumeRow};
+use crate::search::{dir_item, file_item, Ctx, Item, DIR_COLS, FILE_COLS};
+use crate::util::{category_of, category_sql, now_secs, CATEGORIES};
+use crate::volumes::display_root;
+use anyhow::Result;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+
+#[derive(Serialize, Debug)]
+pub struct VolumeStat {
+    #[serde(flatten)]
+    pub row: VolumeRow,
+    pub online: bool,
+    pub display_root: String,
+    pub indexed_bytes: i64,
+    pub indexed_files: i64,
+    pub indexed_dirs: i64,
+    /// Bytes on this drive that belong to duplicate sets (any copy).
+    pub dupe_bytes: i64,
+}
+
+#[derive(Serialize, Debug, Clone)]
+pub struct CategoryStat {
+    pub name: String,
+    pub files: i64,
+    pub bytes: i64,
+    pub wasted: i64,
+}
+
+#[derive(Serialize, Debug)]
+pub struct Group {
+    pub kind: String,
+    pub hash: String,
+    pub name: String,
+    pub size: i64,
+    pub copies: i64,
+    pub wasted: i64,
+    pub file_count: i64,
+    pub entries: Vec<Item>,
+}
+
+#[derive(Serialize, Debug)]
+pub struct Overview {
+    pub volumes: Vec<VolumeStat>,
+    pub total_files: i64,
+    pub total_bytes: i64,
+    pub total_dirs: i64,
+    pub wasted_bytes: i64,
+    pub wasted_file_bytes: i64,
+    pub wasted_dir_bytes: i64,
+    /// Redundant copies that sit on connected drives (can be trashed now).
+    pub reclaim_now_bytes: i64,
+    pub file_groups: i64,
+    pub dir_groups: i64,
+    pub categories: Vec<CategoryStat>,
+    pub top_groups: Vec<Group>,
+    pub junk: Vec<JunkStat>,
+}
+
+#[derive(Serialize, Debug)]
+pub struct JunkStat {
+    pub key: String,
+    pub title: String,
+    pub files: i64,
+    pub bytes: i64,
+}
+
+pub fn overview(db: &Db) -> Result<Overview> {
+    let ctx = Ctx::new(db)?;
+    let mut idx: HashMap<i64, (i64, i64, i64)> = HashMap::new();
+    {
+        let mut st = db.conn.prepare(
+            "SELECT volume_id, SUM(total_size), SUM(file_count), SUM(dir_count)+COUNT(*) FROM dirs
+             WHERE parent_id IS NULL GROUP BY volume_id",
+        )?;
+        let mut rows = st.query([])?;
+        while let Some(r) = rows.next()? {
+            idx.insert(r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?));
+        }
+    }
+
+    // Walk all duplicate entries once: reclaimable-now and per-volume waste.
+    let mut reclaim_now = 0i64;
+    let mut vol_waste: HashMap<i64, i64> = HashMap::new();
+    for kind in ["file", "dir"] {
+        let sql = if kind == "file" {
+            "SELECT g.hash, g.size, g.wasted, f.volume_id, d.in_dup FROM dupe_groups g
+             JOIN files f ON f.full_hash=g.hash AND f.is_link=0 JOIN dirs d ON d.id=f.dir_id
+             WHERE g.kind='file' ORDER BY g.hash"
+        } else {
+            "SELECT g.hash, g.size, g.wasted, d.volume_id, COALESCE(p.in_dup,0) FROM dupe_groups g
+             JOIN dirs d ON d.content_hash=g.hash LEFT JOIN dirs p ON p.id=d.parent_id
+             WHERE g.kind='dir' ORDER BY g.hash"
+        };
+        let mut st = db.conn.prepare(sql)?;
+        let mut rows = st.query([])?;
+        let mut cur: Option<(Vec<u8>, i64, i64)> = None;
+        let mut online_uncovered = 0i64;
+        let flush = |cur: &Option<(Vec<u8>, i64, i64)>, on: i64, acc: &mut i64| {
+            if let Some((_, size, wasted)) = cur {
+                if *size > 0 {
+                    *acc += size * (wasted / size).min(on);
+                }
+            }
+        };
+        while let Some(r) = rows.next()? {
+            let hash: Vec<u8> = r.get(0)?;
+            let size: i64 = r.get(1)?;
+            let wasted: i64 = r.get(2)?;
+            let vol: i64 = r.get(3)?;
+            let covered: i64 = r.get(4)?;
+            if cur.as_ref().map(|c| &c.0) != Some(&hash) {
+                flush(&cur, online_uncovered, &mut reclaim_now);
+                cur = Some((hash, size, wasted));
+                online_uncovered = 0;
+            }
+            if covered == 0 {
+                if ctx.mounts.contains_key(&vol) {
+                    online_uncovered += 1;
+                }
+                *vol_waste.entry(vol).or_default() += size;
+            }
+        }
+        flush(&cur, online_uncovered, &mut reclaim_now);
+    }
+
+    let volumes: Vec<VolumeStat> = db
+        .volumes()?
+        .into_iter()
+        .map(|row| {
+            let online = ctx.mounts.get(&row.id);
+            let (b, f, d) = idx.get(&row.id).copied().unwrap_or_default();
+            VolumeStat {
+                online: online.is_some(),
+                display_root: display_root(std::path::Path::new(&row.mount_point))
+                    .to_string_lossy()
+                    .into_owned(),
+                indexed_bytes: b,
+                indexed_files: f,
+                indexed_dirs: d,
+                dupe_bytes: vol_waste.get(&row.id).copied().unwrap_or(0),
+                row,
+            }
+        })
+        .collect();
+
+    let (wf, wd, fg, dg): (i64, i64, i64, i64) = db.conn.query_row(
+        "SELECT COALESCE(SUM(CASE WHEN kind='file' THEN wasted END),0), COALESCE(SUM(CASE WHEN kind='dir' THEN wasted END),0),
+                COALESCE(SUM(kind='file'),0), COALESCE(SUM(kind='dir'),0) FROM dupe_groups",
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+    )?;
+
+    let categories = categories(db, None)?;
+    let top_groups = groups(
+        db,
+        &GroupQuery { kind: None, limit: 6, ..Default::default() },
+    )?;
+    let junk = junk(db)?;
+
+    Ok(Overview {
+        total_files: volumes.iter().map(|v| v.indexed_files).sum(),
+        total_bytes: volumes.iter().map(|v| v.indexed_bytes).sum(),
+        total_dirs: volumes.iter().map(|v| v.indexed_dirs).sum(),
+        volumes,
+        wasted_bytes: wf + wd,
+        wasted_file_bytes: wf,
+        wasted_dir_bytes: wd,
+        reclaim_now_bytes: reclaim_now,
+        file_groups: fg,
+        dir_groups: dg,
+        categories,
+        top_groups,
+        junk,
+    })
+}
+
+pub fn categories(db: &Db, volume_id: Option<i64>) -> Result<Vec<CategoryStat>> {
+    let mut by: HashMap<&'static str, CategoryStat> = CATEGORIES
+        .iter()
+        .map(|c| (*c, CategoryStat { name: c.to_string(), files: 0, bytes: 0, wasted: 0 }))
+        .collect();
+    let (wh, args): (&str, Vec<i64>) = match volume_id {
+        Some(v) => ("WHERE volume_id=?1", vec![v]),
+        None => ("", vec![]),
+    };
+    let mut st = db
+        .conn
+        .prepare(&format!("SELECT ext, COUNT(*), SUM(size) FROM files {wh} GROUP BY ext"))?;
+    let mut rows = st.query(rusqlite::params_from_iter(args.iter()))?;
+    while let Some(r) = rows.next()? {
+        let ext: String = r.get(0)?;
+        let c = by.get_mut(category_of(&ext)).unwrap();
+        c.files += r.get::<_, i64>(1)?;
+        c.bytes += r.get::<_, i64>(2)?;
+    }
+    let mut st = db
+        .conn
+        .prepare("SELECT ext, SUM(wasted) FROM dupe_groups WHERE kind='file' GROUP BY ext")?;
+    let mut rows = st.query([])?;
+    while let Some(r) = rows.next()? {
+        let ext: String = r.get(0)?;
+        by.get_mut(category_of(&ext)).unwrap().wasted += r.get::<_, i64>(1)?;
+    }
+    let mut v: Vec<CategoryStat> = by.into_values().filter(|c| c.files > 0).collect();
+    v.sort_by(|a, b| b.bytes.cmp(&a.bytes));
+    Ok(v)
+}
+
+const INSTALLER_EXTS: &str = "'dmg','iso','pkg','exe','msi','appimage','deb','rpm','ipsw','xip'";
+
+fn junk(db: &Db) -> Result<Vec<JunkStat>> {
+    let old = now_secs() - 2 * 365 * 86400;
+    let q = |sql: &str| -> Result<(i64, i64)> {
+        Ok(db.conn.query_row(sql, [], |r| Ok((r.get(0)?, r.get::<_, Option<i64>>(1)?.unwrap_or(0))))?)
+    };
+    let mut out = Vec::new();
+    let (f, b) = q(&format!("SELECT COUNT(*), SUM(size) FROM files WHERE ext IN ({INSTALLER_EXTS})"))?;
+    out.push(JunkStat { key: "installers".into(), title: "Installers & disk images".into(), files: f, bytes: b });
+    let (f, b) = q(&format!("SELECT COUNT(*), SUM(size) FROM files WHERE size >= 104857600 AND mtime < {old}"))?;
+    out.push(JunkStat { key: "old_large".into(), title: "Large files untouched for 2+ years".into(), files: f, bytes: b });
+    let (f, b) = q(&format!(
+        "SELECT COUNT(*), SUM(size) FROM files WHERE {}",
+        category_sql("Archives", "ext")
+    ))?;
+    out.push(JunkStat { key: "archives".into(), title: "Archives (zip, rar, 7z…)".into(), files: f, bytes: b });
+    Ok(out)
+}
+
+#[derive(Deserialize, Debug, Clone)]
+#[serde(default)]
+pub struct FileListQuery {
+    /// largest | old_large | installers | archives | largest_dirs
+    pub kind: String,
+    pub volume_id: Option<i64>,
+    pub category: Option<String>,
+    pub limit: i64,
+    pub offset: i64,
+}
+
+impl Default for FileListQuery {
+    fn default() -> Self {
+        FileListQuery { kind: "largest".into(), volume_id: None, category: None, limit: 100, offset: 0 }
+    }
+}
+
+pub fn file_list(db: &Db, q: &FileListQuery) -> Result<Vec<Item>> {
+    let ctx = Ctx::new(db)?;
+    let vol = q.volume_id.map(|v| format!(" AND {{a}}.volume_id={v}")).unwrap_or_default();
+    if q.kind == "largest_dirs" {
+        // Folders that are big on their own, not just because one child is big.
+        let sql = format!(
+            "SELECT {DIR_COLS} FROM dirs d WHERE d.depth>0 AND d.total_size>0 {}
+             AND NOT EXISTS (SELECT 1 FROM dirs c WHERE c.parent_id=d.id AND c.total_size > d.total_size*0.8)
+             ORDER BY d.total_size DESC LIMIT {} OFFSET {}",
+            vol.replace("{a}", "d"),
+            q.limit,
+            q.offset
+        );
+        return Ok(db
+            .conn
+            .prepare(&sql)?
+            .query_map([], |r| dir_item(&ctx, r))?
+            .collect::<rusqlite::Result<Vec<_>>>()?);
+    }
+    let old = now_secs() - 2 * 365 * 86400;
+    let mut cond = match q.kind.as_str() {
+        "old_large" => format!("f.size >= 104857600 AND f.mtime < {old}"),
+        "installers" => format!("f.ext IN ({INSTALLER_EXTS})"),
+        "archives" => category_sql("Archives", "f.ext"),
+        _ => "1".into(),
+    };
+    if let Some(c) = &q.category {
+        cond = format!("{cond} AND {}", category_sql(c, "f.ext"));
+    }
+    let sql = format!(
+        "SELECT {FILE_COLS} FROM files f JOIN dirs d ON d.id=f.dir_id WHERE {cond} {} ORDER BY f.size DESC LIMIT {} OFFSET {}",
+        vol.replace("{a}", "f"),
+        q.limit,
+        q.offset
+    );
+    Ok(db
+        .conn
+        .prepare(&sql)?
+        .query_map([], |r| file_item(&ctx, r))?
+        .collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+#[derive(Deserialize, Debug, Clone)]
+#[serde(default)]
+pub struct GroupQuery {
+    /// "file", "dir" or None for both.
+    pub kind: Option<String>,
+    pub category: Option<String>,
+    pub volume_id: Option<i64>,
+    pub min_size: Option<i64>,
+    pub q: Option<String>,
+    pub sort: String,
+    pub limit: i64,
+    pub offset: i64,
+}
+
+impl Default for GroupQuery {
+    fn default() -> Self {
+        GroupQuery {
+            kind: None,
+            category: None,
+            volume_id: None,
+            min_size: None,
+            q: None,
+            sort: "wasted".into(),
+            limit: 50,
+            offset: 0,
+        }
+    }
+}
+
+pub fn groups(db: &Db, q: &GroupQuery) -> Result<Vec<Group>> {
+    let ctx = Ctx::new(db)?;
+    let mut wh = vec!["1".to_string()];
+    let mut args: Vec<rusqlite::types::Value> = Vec::new();
+    if let Some(k) = &q.kind {
+        wh.push(format!("g.kind='{}'", if k == "dir" { "dir" } else { "file" }));
+    }
+    if let Some(c) = &q.category {
+        wh.push(format!("g.kind='file' AND {}", category_sql(c, "g.ext")));
+    }
+    if let Some(m) = q.min_size {
+        wh.push(format!("g.size >= {m}"));
+    }
+    if let Some(s) = q.q.as_ref().filter(|s| !s.trim().is_empty()) {
+        wh.push("g.name LIKE ?".into());
+        args.push(format!("%{}%", s.trim()).into());
+    }
+    if let Some(v) = q.volume_id {
+        wh.push(format!(
+            "((g.kind='file' AND EXISTS(SELECT 1 FROM files f WHERE f.full_hash=g.hash AND f.volume_id={v}))
+              OR (g.kind='dir' AND EXISTS(SELECT 1 FROM dirs d WHERE d.content_hash=g.hash AND d.volume_id={v})))"
+        ));
+    }
+    let order = match q.sort.as_str() {
+        "size" => "g.size DESC",
+        "copies" => "g.n DESC, g.wasted DESC",
+        "name" => "g.name",
+        _ => "g.wasted DESC",
+    };
+    let sql = format!(
+        "SELECT g.kind, g.hash, g.name, g.size, g.n, g.wasted, g.file_count FROM dupe_groups g
+         WHERE {} ORDER BY {order} LIMIT {} OFFSET {}",
+        wh.join(" AND "),
+        q.limit,
+        q.offset
+    );
+    let mut st = db.conn.prepare(&sql)?;
+    let heads = st
+        .query_map(rusqlite::params_from_iter(args.iter()), |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, Vec<u8>>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, i64>(3)?,
+                r.get::<_, i64>(4)?,
+                r.get::<_, i64>(5)?,
+                r.get::<_, i64>(6)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+
+    let mut fst = db.conn.prepare_cached(&format!(
+        "SELECT {FILE_COLS} FROM files f JOIN dirs d ON d.id=f.dir_id WHERE f.full_hash=?1 AND f.is_link=0
+         ORDER BY d.in_dup, f.volume_id, d.path"
+    ))?;
+    let mut dst = db.conn.prepare_cached(&format!(
+        "SELECT {DIR_COLS} FROM dirs d WHERE d.content_hash=?1 ORDER BY d.volume_id, d.path"
+    ))?;
+    let mut out = Vec::new();
+    for (kind, hash, name, size, n, wasted, fc) in heads {
+        let entries = if kind == "file" {
+            fst.query_map([&hash], |r| file_item(&ctx, r))?.collect::<rusqlite::Result<Vec<_>>>()?
+        } else {
+            dst.query_map([&hash], |r| dir_item(&ctx, r))?.collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        out.push(Group {
+            kind,
+            hash: hex::encode(&hash),
+            name,
+            size,
+            copies: n,
+            wasted,
+            file_count: fc,
+            entries,
+        });
+    }
+    Ok(out)
+}
+
+/// Children of a folder sized for a treemap (folders + one "files" bucket).
+#[derive(Serialize, Debug)]
+pub struct TreeNode {
+    pub id: Option<i64>,
+    pub name: String,
+    pub size: i64,
+    pub file_count: i64,
+    pub is_dupe: bool,
+}
+
+pub fn treemap(db: &Db, dir_id: i64) -> Result<Vec<TreeNode>> {
+    let mut v: Vec<TreeNode> = db
+        .conn
+        .prepare(
+            "SELECT id, name, total_size, file_count, in_dup FROM dirs WHERE parent_id=?1 AND total_size>0
+             ORDER BY total_size DESC",
+        )?
+        .query_map([dir_id], |r| {
+            Ok(TreeNode {
+                id: Some(r.get(0)?),
+                name: r.get(1)?,
+                size: r.get(2)?,
+                file_count: r.get(3)?,
+                is_dupe: r.get::<_, i64>(4)? != 0,
+            })
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    let (n, s): (i64, Option<i64>) =
+        db.conn
+            .query_row("SELECT COUNT(*), SUM(size) FROM files WHERE dir_id=?1", [dir_id], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })?;
+    if s.unwrap_or(0) > 0 {
+        v.push(TreeNode { id: None, name: format!("{n} files"), size: s.unwrap(), file_count: n, is_dupe: false });
+    }
+    Ok(v)
+}
