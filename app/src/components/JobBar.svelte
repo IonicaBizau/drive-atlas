@@ -14,6 +14,8 @@
 
   const pct = $derived.by(() => {
     if (p?.type === "hash" && p.bytes_total > 0) return Math.min(100, (p.bytes_done / p.bytes_total) * 100);
+    // Rescans: compare with last time's file count (capped, the drive may have grown).
+    if (p?.type === "walk" && p.expected_files > 1000) return Math.min(99, (p.files / p.expected_files) * 100);
     return null;
   });
   const eta = $derived.by(() => {

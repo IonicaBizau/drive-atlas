@@ -37,6 +37,8 @@
     api.startup().then((s) => {
       if (s.theme) applyTheme(s.theme as Theme, false);
       if (s.query) ui.searchQuery = s.query;
+      if (s.scan)
+        api.startScan([s.scan]).then(() => (ui.job = { kind: "scan", progress: null, started: Date.now() }));
       if (s.view === "browse" && s.query) {
         api.overview().then((o) => {
           const v = o.volumes.find((v) => v.label === s.query);
@@ -51,7 +53,10 @@
     });
     const un1 = listen<Progress>("job-progress", (e) => {
       if (!ui.job) ui.job = { kind: "scan", progress: null, started: Date.now() };
+      const prev = ui.job.progress?.type;
       ui.job.progress = e.payload;
+      // The index is written before duplicate hashing starts: show it right away.
+      if ((prev === "walk" || prev === "writing") && (e.payload.type === "hash" || e.payload.type === "folders")) refresh();
     });
     const un2 = listen<JobDone>("job-done", (e) => {
       const d = e.payload;
@@ -62,12 +67,40 @@
         const r = d.report;
         const dup = r.dupes ? ` · ${bytes(r.dupes.wasted_bytes)} reclaimable` : "";
         toast("ok", `Indexed ${plural(r.files, "file")}`, `${bytes(r.bytes)} in ${duration(r.total_ms)}${dup}`, 8000);
+        if (r.errors > 0)
+          toast(
+            "info",
+            `${plural(r.errors, "item")} couldn't be read`,
+            navigator.userAgent.includes("Mac")
+              ? "Grant DriveAtlas Full Disk Access in System Settings → Privacy & Security to index everything."
+              : "Check that you have permission to read those folders.",
+            10000,
+          );
       } else {
         const r = d.report;
         toast("ok", "Duplicate check finished", `${count(r.file_groups + r.dir_groups)} sets · ${bytes(r.wasted_bytes)} reclaimable`, 8000);
       }
       refresh();
     });
+    // Notice drives being plugged in or out.
+    let known: Map<number, boolean> | null = null;
+    const watch = setInterval(async () => {
+      if (ui.job) return;
+      try {
+        const vols = await api.onlineStatus();
+        const now = new Map(vols.map((v) => [v.id, v.online]));
+        if (known) {
+          for (const v of vols) {
+            const was = known.get(v.id);
+            if (was !== undefined && was !== v.online)
+              toast(v.online ? "ok" : "info", v.online ? `${v.label} connected` : `${v.label} disconnected`,
+                v.online ? "Its files can be opened and cleaned up again." : "It stays searchable from the index.");
+          }
+          if ([...now].some(([id, on]) => known!.get(id) !== on)) refresh();
+        }
+        known = now;
+      } catch {}
+    }, 8000);
     const onKey = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
       if (mod && e.key.toLowerCase() === "k") {
@@ -87,6 +120,7 @@
       un1.then((f) => f());
       un2.then((f) => f());
       window.removeEventListener("keydown", onKey);
+      clearInterval(watch);
     };
   });
 </script>

@@ -171,7 +171,16 @@ export interface Settings {
 }
 
 export type Progress =
-  | { type: "walk"; files: number; dirs: number; bytes: number; errors: number; current: string; elapsed_ms: number }
+  | {
+      type: "walk";
+      files: number;
+      dirs: number;
+      bytes: number;
+      errors: number;
+      expected_files: number;
+      current: string;
+      elapsed_ms: number;
+    }
   | { type: "writing"; volume: string; files: number }
   | {
       type: "hash";
@@ -204,6 +213,7 @@ export interface TrashOutcome {
 
 export const api = {
   overview: () => invoke<Overview>("overview"),
+  onlineStatus: () => invoke<{ id: number; label: string; online: boolean }[]>("online_status"),
   mountedVolumes: () => invoke<MountedVolume[]>("mounted_volumes"),
   groups: (q: GroupQuery) => invoke<Group[]>("groups", { q }),
   search: (q: SearchQuery) => invoke<SearchResult>("search", { q }),
@@ -220,7 +230,8 @@ export const api = {
   defaultExcludes: () => invoke<ExcludeRule[]>("default_excludes"),
   saveSettings: (settings: Settings) => invoke<void>("save_settings", { settings }),
   indexInfo: () => invoke<{ path: string; size: number }>("index_info"),
-  startup: () => invoke<{ view: string | null; query: string | null; theme: string | null }>("startup"),
+  startup: () =>
+    invoke<{ view: string | null; query: string | null; theme: string | null; scan: string | null }>("startup"),
   jobRunning: () => invoke<boolean>("job_running"),
   cancelJob: () => invoke<void>("cancel_job"),
   startScan: (roots: string[], findDupes?: boolean) =>

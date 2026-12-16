@@ -89,6 +89,25 @@ pub fn run(
         vol_ids.insert(k.clone(), db.lock().unwrap().upsert_volume(&j.vol)?);
     }
 
+    // How many files these roots had last time: lets the UI show a real percentage.
+    let mut expected_files = 0u64;
+    {
+        let d = db.lock().unwrap();
+        for (k, j) in &jobs {
+            for (_, rel) in &j.roots {
+                let n: Option<i64> = d
+                    .conn
+                    .query_row(
+                        "SELECT file_count FROM dirs WHERE volume_id=?1 AND path=?2",
+                        rusqlite::params![vol_ids[k], rel],
+                        |r| r.get(0),
+                    )
+                    .ok();
+                expected_files += n.unwrap_or(0) as u64;
+            }
+        }
+    }
+
     let stats = WalkStats::default();
     let walking = AtomicBool::new(true);
     let mut first_err: Option<anyhow::Error> = None;
@@ -104,6 +123,7 @@ pub fn run(
                     dirs: stats.dirs.load(Relaxed),
                     bytes: stats.bytes.load(Relaxed),
                     errors: stats.errors.load(Relaxed),
+                    expected_files,
                     current: stats.current.lock().map(|c| c.clone()).unwrap_or_default(),
                     elapsed_ms: t0.elapsed().as_millis() as u64,
                 });

@@ -45,6 +45,27 @@ async fn read<T: Send + 'static>(
 }
 
 #[derive(Serialize)]
+struct OnlineStatus {
+    id: i64,
+    label: String,
+    online: bool,
+}
+
+/// Cheap check of which indexed drives are connected right now.
+#[tauri::command]
+async fn online_status(app: AppHandle) -> Res<Vec<OnlineStatus>> {
+    read(&app, |db, _| {
+        let on = db.online_mounts()?;
+        Ok(db
+            .volumes()?
+            .into_iter()
+            .map(|v| OnlineStatus { online: on.contains_key(&v.id), id: v.id, label: v.label })
+            .collect())
+    })
+    .await
+}
+
+#[derive(Serialize)]
 struct MountedVolume {
     #[serde(flatten)]
     info: volumes::VolumeInfo,
@@ -198,6 +219,7 @@ fn startup() -> serde_json::Value {
         "view": std::env::var("ATLAS_START_VIEW").ok(),
         "query": std::env::var("ATLAS_START_QUERY").ok(),
         "theme": std::env::var("ATLAS_THEME").ok(),
+        "scan": std::env::var("ATLAS_START_SCAN").ok(),
     })
 }
 
@@ -295,6 +317,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             overview,
             mounted_volumes,
+            online_status,
             groups,
             search,
             list_dir,

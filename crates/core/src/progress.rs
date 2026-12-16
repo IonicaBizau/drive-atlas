@@ -9,6 +9,8 @@ pub enum Progress {
         dirs: u64,
         bytes: u64,
         errors: u64,
+        /// Files found under the same roots last time (0 when unknown).
+        expected_files: u64,
         current: String,
         elapsed_ms: u64,
     },
