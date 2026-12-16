@@ -217,6 +217,12 @@ fn rescan_only_rehashes_changed_files() {
     assert_eq!(d.hashed_files, 40); // 20 partial + 20 full
     let d = index(&fx, "T").dupes.unwrap();
     assert_eq!(d.hashed_files, 0);
+    // Rescans within the hour replace the history point instead of adding one.
+    let db = Db::open(&fx.db).unwrap();
+    let h = db.history(None).unwrap();
+    assert_eq!(h.len(), 1);
+    assert_eq!(h[0].files, 20);
+    drop(db);
     std::thread::sleep(std::time::Duration::from_millis(1100));
     write(&fx.root.join("b/3.bin"), &bytes(77, 100_000));
     let d = index(&fx, "T").dupes.unwrap();

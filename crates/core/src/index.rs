@@ -90,6 +90,14 @@ CREATE TABLE IF NOT EXISTS dupe_groups(
 );
 CREATE INDEX IF NOT EXISTS dupe_groups_wasted ON dupe_groups(kind, wasted);
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS history(
+  volume_id INTEGER NOT NULL,
+  ts INTEGER NOT NULL,
+  indexed_bytes INTEGER NOT NULL,
+  files INTEGER NOT NULL,
+  used_bytes INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS history_vol ON history(volume_id, ts);
 CREATE TABLE IF NOT EXISTS roots(volume_id INTEGER NOT NULL, path TEXT NOT NULL, PRIMARY KEY(volume_id, path));
 "#;
 
@@ -110,6 +118,15 @@ pub struct VolumeRow {
 
 pub struct Db {
     pub conn: Connection,
+}
+
+#[derive(Serialize, Clone, Debug)]
+pub struct HistoryPoint {
+    pub volume_id: i64,
+    pub ts: i64,
+    pub indexed_bytes: i64,
+    pub files: i64,
+    pub used_bytes: i64,
 }
 
 #[derive(Serialize, Clone, Debug, Default)]
@@ -238,6 +255,7 @@ impl Db {
         tx.execute("DELETE FROM dirs WHERE volume_id=?1", [id])?;
         tx.execute("DELETE FROM volumes WHERE id=?1", [id])?;
         tx.execute("DELETE FROM roots WHERE volume_id=?1", [id])?;
+        tx.execute("DELETE FROM history WHERE volume_id=?1", [id])?;
         tx.commit()?;
         self.refresh_groups(min_dupe_size)?;
         Ok(())
@@ -567,6 +585,41 @@ impl Db {
                 Err(e)
             }
         }
+    }
+
+    /// Snapshot a drive's totals after a scan (at most one point per hour is kept).
+    pub fn record_history(&self, vol: i64, used_bytes: u64) -> Result<()> {
+        let (bytes, files): (i64, i64) = self.conn.query_row(
+            "SELECT COALESCE(SUM(total_size),0), COALESCE(SUM(file_count),0) FROM dirs WHERE volume_id=?1 AND parent_id IS NULL",
+            [vol],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let now = now_secs();
+        self.conn.execute("DELETE FROM history WHERE volume_id=?1 AND ts > ?2", params![vol, now - 3600])?;
+        self.conn.execute(
+            "INSERT INTO history(volume_id,ts,indexed_bytes,files,used_bytes) VALUES(?1,?2,?3,?4,?5)",
+            params![vol, now, bytes, files, used_bytes as i64],
+        )?;
+        Ok(())
+    }
+
+    pub fn history(&self, vol: Option<i64>) -> Result<Vec<HistoryPoint>> {
+        let mut st = self.conn.prepare(
+            "SELECT volume_id, ts, indexed_bytes, files, used_bytes FROM history
+             WHERE ?1 IS NULL OR volume_id=?1 ORDER BY volume_id, ts",
+        )?;
+        let v = st
+            .query_map([vol], |r| {
+                Ok(HistoryPoint {
+                    volume_id: r.get(0)?,
+                    ts: r.get(1)?,
+                    indexed_bytes: r.get(2)?,
+                    files: r.get(3)?,
+                    used_bytes: r.get(4)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(v)
     }
 
     /// Remember that `rel` was indexed on `vol` (folding nested roots together).

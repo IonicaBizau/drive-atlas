@@ -5,6 +5,9 @@
   import Treemap from "../components/Treemap.svelte";
   import ItemRow from "../components/ItemRow.svelte";
   import Icon from "../components/Icon.svelte";
+  import Sparkline from "../components/Sparkline.svelte";
+  import { date } from "../lib/format";
+  import type { HistoryPoint } from "../lib/api";
 
   let vols = $state<VolumeStat[]>([]);
   let dirId = $state<number | null>(null);
@@ -13,6 +16,8 @@
   let items = $state<Item[]>([]);
   let cats = $state<CategoryStat[]>([]);
   let loadingList = $state(false);
+  let hist = $state<HistoryPoint[]>([]);
+  let chartW = $state(600);
 
   const LISTS = [
     { key: "largest", label: "Largest files" },
@@ -43,6 +48,7 @@
       if (!stale) dirId = l.dir.id;
     }).catch((e) => toast("error", "Couldn't open drive", String(e)));
     api.categories(v).then((c) => !stale && (cats = c));
+    api.history(v).then((h) => !stale && (hist = h));
     return () => (stale = true);
   });
 
@@ -110,6 +116,25 @@
         {/if}
       </div>
     </div>
+
+    {#if hist.length >= 2}
+      {@const first = hist[0]}
+      {@const last = hist[hist.length - 1]}
+      {@const delta = last.indexed_bytes - first.indexed_bytes}
+      <div class="card growcard">
+        <div class="gh">
+          <h2>Growth</h2>
+          <span class="muted small">
+            {delta >= 0 ? "+" : "−"}{bytes(Math.abs(delta))} since {date(first.ts)} ·
+            {(last.files - first.files >= 0 ? "+" : "−") + Math.abs(last.files - first.files).toLocaleString()} files
+          </span>
+        </div>
+        <div class="chart" bind:clientWidth={chartW}>
+          <Sparkline points={hist.map((p) => ({ ts: p.ts, v: p.indexed_bytes }))} width={chartW} height={110} axes />
+        </div>
+        <div class="axis faint small"><span>{date(first.ts)}</span><span>{date(last.ts)}</span></div>
+      </div>
+    {/if}
 
     {#if cats.length}
       <div class="card catcard">
@@ -185,6 +210,24 @@
   }
   .tmbox {
     height: 440px;
+  }
+  .growcard {
+    padding: 16px 18px;
+    margin-bottom: 16px;
+  }
+  .gh {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    margin-bottom: 10px;
+  }
+  .chart {
+    width: 100%;
+  }
+  .axis {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 4px;
   }
   .catcard {
     padding: 16px 18px;

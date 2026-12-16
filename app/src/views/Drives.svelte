@@ -5,15 +5,23 @@
   import { ask, browseTo, refresh, toast, ui } from "../lib/state.svelte";
   import { runJob } from "../lib/state.svelte";
   import Icon from "../components/Icon.svelte";
+  import Sparkline from "../components/Sparkline.svelte";
+  import type { HistoryPoint } from "../lib/api";
 
   let mounted = $state<MountedVolume[]>([]);
   let indexed = $state<VolumeStat[]>([]);
   let picked = $state<Record<string, boolean>>({});
+  let hist = $state<Map<number, HistoryPoint[]>>(new Map());
 
   $effect(() => {
     ui.version;
     api.mountedVolumes().then((m) => (mounted = m));
     api.summary().then((o) => (indexed = o.volumes));
+    api.history(null).then((h) => {
+      const m = new Map<number, HistoryPoint[]>();
+      for (const p of h) m.set(p.volume_id, [...(m.get(p.volume_id) ?? []), p]);
+      hist = m;
+    });
   });
 
   const pickedRoots = $derived(mounted.filter((m) => picked[m.key]).map((m) => m.mount_point));
@@ -120,10 +128,17 @@
           </span>
           <div class="iname">
             <div class="ellipsis" style="font-weight:600">{v.label}</div>
-            <div class="faint small ellipsis">{v.online ? v.display_root : v.key.startsWith("path:") ? v.mount_point : "Last seen at " + v.mount_point}</div>
+            <div class="faint small ellipsis">{count(v.indexed_files)} files · {v.online ? v.display_root : v.key.startsWith("path:") ? v.mount_point : "last seen at " + v.mount_point}</div>
+          </div>
+          <div class="growth" title="Indexed size over time">
+            {#if (hist.get(v.id) ?? []).length >= 2}
+              {@const hp = hist.get(v.id) ?? []}
+              {@const delta = hp[hp.length - 1].indexed_bytes - hp[0].indexed_bytes}
+              <Sparkline points={hp.map((p) => ({ ts: p.ts, v: p.indexed_bytes }))} width={90} height={26} />
+              <span class="small {delta > 0 ? 'up' : delta < 0 ? 'down' : 'faint'}">{delta >= 0 ? "+" : "−"}{bytes(Math.abs(delta))}</span>
+            {/if}
           </div>
           <div class="ist num">{bytes(v.indexed_bytes)}</div>
-          <div class="ist num muted">{count(v.indexed_files)} files</div>
           <div class="ist muted">{ago(v.last_scan)}</div>
           <div class="iact">
             <button class="btn sm ghost" onclick={() => browseTo(null, v.id)}><Icon name="folderOpen" size={14} /> Browse</button>
@@ -211,12 +226,27 @@
   }
   .iname {
     flex: 1;
-    min-width: 0;
+    min-width: 160px;
   }
   .ist {
     width: 100px;
     text-align: right;
     font-size: 13px;
+  }
+  .growth {
+    width: 160px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    justify-content: flex-end;
+  }
+  .up {
+    color: var(--warn);
+    font-weight: 600;
+  }
+  .down {
+    color: var(--ok);
+    font-weight: 600;
   }
   .iact {
     display: flex;

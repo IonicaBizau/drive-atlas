@@ -80,6 +80,14 @@ export interface FolderDiff {
   same: number;
 }
 
+export interface HistoryPoint {
+  volume_id: number;
+  ts: number;
+  indexed_bytes: number;
+  files: number;
+  used_bytes: number;
+}
+
 export interface JunkStat {
   key: string;
   title: string;
@@ -257,6 +265,7 @@ export const api = {
   exportDupes: (q: GroupQuery, path: string) => invoke<number>("export_dupes", { q, path }),
   exportSearch: (q: SearchQuery, path: string) => invoke<number>("export_search", { q, path }),
   folderDiff: (a: number, b: number) => invoke<FolderDiff>("folder_diff", { a, b }),
+  history: (volumeId: number | null) => invoke<HistoryPoint[]>("history", { volumeId }),
   similarFolders: (min: number) => invoke<SimilarPair[]>("similar_folders", { min }),
   search: (q: SearchQuery) => invoke<SearchResult>("search", { q }),
   listDir: (dirId: number | null, volumeId: number | null) =>

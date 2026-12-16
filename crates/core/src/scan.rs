@@ -156,6 +156,7 @@ pub fn run(
                         Some(false) => settings.hdd_threads,
                         _ => settings.ssd_threads,
                     };
+                    let mut wrote = false;
                     for (abs, rel) in &job.roots {
                         let tree = walk::walk(abs, excl, pkgs, stats, cancel, settings.include_hidden, threads);
                         {
@@ -178,6 +179,7 @@ pub fn run(
                                 };
                                 match r {
                                     Ok(w) => {
+                                        wrote = true;
                                         let mut c = changes.lock().unwrap();
                                         c.files_added += w.files_added;
                                         c.files_changed += w.files_changed;
@@ -191,6 +193,10 @@ pub fn run(
                             }
                             Err(e) => errors.lock().unwrap().push(e),
                         }
+                    }
+                    if wrote {
+                        let used = job.vol.total_bytes.saturating_sub(job.vol.free_bytes);
+                        let _ = db.lock().unwrap().record_history(vol_id, used);
                     }
                 })
             })

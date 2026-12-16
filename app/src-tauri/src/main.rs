@@ -227,6 +227,11 @@ async fn thumbnail(path: String) -> Res<String> {
 }
 
 #[tauri::command]
+async fn history(app: AppHandle, volume_id: Option<i64>) -> Res<Vec<atlas_core::index::HistoryPoint>> {
+    read(&app, move |db, _| db.history(volume_id)).await
+}
+
+#[tauri::command]
 async fn search(app: AppHandle, q: SearchQuery) -> Res<search::SearchResult> {
     read(&app, move |db, _| search::search(db, &q)).await
 }
@@ -428,6 +433,7 @@ fn main() {
             similar_folders,
             folder_diff,
             thumbnail,
+            history,
             search,
             export_dupes,
             export_search,

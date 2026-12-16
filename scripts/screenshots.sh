@@ -4,7 +4,8 @@
 set -u
 DB=$1; OUT=$2; APP=${APP:-target/release/bundle/macos/DriveAtlas.app/Contents/MacOS/drive-atlas}
 mkdir -p "$OUT"
-shot() { # name view query theme
+shot() { # name view query theme   (set ONLY="a b" to capture a subset)
+  if [ -n "${ONLY:-}" ] && [[ " $ONLY " != *" $1 "* ]]; then return; fi
   ATLAS_DEMO=1 ATLAS_DB=$DB ATLAS_START_VIEW=$2 ATLAS_START_QUERY=$3 ATLAS_THEME=$4 "$APP" >/dev/null 2>&1 &
   local pid=$! wid="" i
   for i in $(seq 1 40); do wid=$(swift scripts/winid.swift DriveAtlas 2>/dev/null) && break; sleep 0.5; done
