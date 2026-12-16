@@ -144,7 +144,7 @@ dependencies = [
 
 [[package]]
 name = "atlas-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "atlas-core",
@@ -154,7 +154,7 @@ dependencies = [
 
 [[package]]
 name = "atlas-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "blake3",
@@ -836,7 +836,7 @@ dependencies = [
 
 [[package]]
 name = "drive-atlas"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "atlas-core",
