@@ -68,6 +68,9 @@ enum Cmd {
         /// Write every duplicate set as CSV to stdout
         #[arg(long)]
         csv: bool,
+        /// Only copies on the same drive ("same") or spread across drives ("across")
+        #[arg(long)]
+        scope: Option<String>,
     },
     /// Search file and folder names across all indexed drives
     Search {
@@ -202,7 +205,7 @@ fn main() -> Result<()> {
                 c.files_removed
             );
         }
-        Cmd::Dupes { folders, files, limit, no_hash, json, csv } => {
+        Cmd::Dupes { folders, files, limit, no_hash, json, csv, scope } => {
             let mut db = Db::open(&db_path)?;
             if !no_hash {
                 let r = dupes::run(&mut db, &settings, &printer, &cancel)?;
@@ -217,10 +220,10 @@ fn main() -> Result<()> {
             let kind = if folders { Some("dir".into()) } else if files { Some("file".into()) } else { None };
             if csv {
                 let mut out = std::io::stdout().lock();
-                atlas_core::export::dupes_csv(&db, &GroupQuery { kind, ..Default::default() }, &mut out)?;
+                atlas_core::export::dupes_csv(&db, &GroupQuery { kind, scope, ..Default::default() }, &mut out)?;
                 return Ok(());
             }
-            let groups = stats::groups(&db, &GroupQuery { kind, limit, ..Default::default() })?;
+            let groups = stats::groups(&db, &GroupQuery { kind, limit, scope, ..Default::default() })?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&groups)?);
             } else {

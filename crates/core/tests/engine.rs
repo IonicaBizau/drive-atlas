@@ -388,3 +388,33 @@ fn rescans_keep_folder_volumes() {
     assert_eq!(vols.len(), 1, "{vols:?}");
     assert_eq!(vols[0].label, "My Folder Drive");
 }
+
+#[test]
+fn backups_vs_same_drive_waste() {
+    let fx = fixture();
+    // Same drive: two copies of one file. Across drives would need two volumes, so use
+    // two folder volumes indexed into the same database.
+    write(&fx.root.join("laptop/a/movie.mp4"), &bytes(70, 90_000));
+    write(&fx.root.join("laptop/b/movie copy.mp4"), &bytes(70, 90_000));
+    write(&fx.root.join("laptop/c/report.pdf"), &bytes(71, 50_000));
+    write(&fx.root.join("backup/c/report.pdf"), &bytes(71, 50_000));
+    for (dir, label) in [("laptop", "Laptop"), ("backup", "Backup")] {
+        let root = fx.root.join(dir);
+        let req = ScanRequest {
+            roots: vec![root.clone()],
+            find_dupes: Some(true),
+            volume_override: Some(VolumeInfo::for_folder(&root, label)),
+        };
+        scan::run(&fx.db, &fx.settings, &req, &|_| {}, &AtomicBool::new(false)).unwrap();
+    }
+    let db = Db::open(&fx.db).unwrap();
+    let same = stats::groups(&db, &GroupQuery { scope: Some("same".into()), kind: Some("file".into()), ..Default::default() }).unwrap();
+    // report.pdf sits in identical folders c/ on both drives: reported as that folder.
+    let across = stats::groups(&db, &GroupQuery { scope: Some("across".into()), ..Default::default() }).unwrap();
+    assert_eq!(same.len(), 1);
+    assert_eq!(same[0].size, 90_000);
+    assert_eq!(across.len(), 1);
+    assert_eq!((across[0].kind.as_str(), across[0].size), ("dir", 50_000));
+    let o = stats::overview(&db).unwrap();
+    assert_eq!(o.same_drive_bytes, 90_000);
+}

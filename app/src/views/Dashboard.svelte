@@ -120,6 +120,11 @@
             {bytes(o.wasted_dir_bytes)} in {plural(o.dir_groups, "duplicate folder")} · {bytes(o.wasted_file_bytes)} in
             {plural(o.file_groups, "duplicate file set")}
           </div>
+          {#if o.same_drive_bytes > 0 && o.same_drive_bytes < o.wasted_bytes}
+            <button class="samedrive" onclick={() => { ui.dupes.scope = "same"; go("duplicates"); }}>
+              {bytes(o.same_drive_bytes)} are extra copies on the same drive — the rest are copies across drives (often backups)
+            </button>
+          {/if}
           {#if o.reclaim_now_bytes < o.wasted_bytes}
             <div class="faint small" style="margin-top:4px">
               {bytes(o.reclaim_now_bytes)} on connected drives — connect the others to clean the rest
@@ -274,6 +279,17 @@
     font-weight: 700;
     margin-left: 8px;
     color: var(--text-2);
+  }
+  .samedrive {
+    display: block;
+    padding: 0;
+    margin-top: 4px;
+    font-size: 12.5px;
+    color: var(--accent-text);
+    text-align: left;
+  }
+  .samedrive:hover {
+    text-decoration: underline;
   }
   .hbtns {
     display: flex;

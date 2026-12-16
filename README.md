@@ -42,8 +42,10 @@ without the drives being connected.
   common and the files unique to each side, so you can merge before deleting.
 - **Space analysis** — treemap per drive, breakdown by file type, largest files/folders, old & large
   files, installers and archives — each one click from cleaning up.
+- **Backups vs. waste** — filter duplicates to copies on the *same* drive (real waste) or *across*
+  drives (usually backups), and "keep one per drive" selects only the extra copies within a drive.
 - **Safe clean-up** — smart selection (keep newest / oldest / shortest path / the copy on a given
-  drive), moves to the Trash (never permanently deletes), refuses to remove the last copy, and
+  drive / one per drive), moves to the Trash (never permanently deletes), refuses to remove the last copy, and
   re-verifies each item against the index right before touching it.
 - **Configurable exclusions** — `node_modules`, `.git`, `target` (next to `Cargo.toml`), virtualenvs,
   caches and OS metadata folders are skipped by default; toggle them or add your own globs.

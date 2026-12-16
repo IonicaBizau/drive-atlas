@@ -96,6 +96,7 @@ export interface Overview {
   wasted_file_bytes: number;
   wasted_dir_bytes: number;
   reclaim_now_bytes: number;
+  same_drive_bytes: number;
   file_groups: number;
   dir_groups: number;
   categories: CategoryStat[];
@@ -173,6 +174,7 @@ export interface GroupQuery {
   volume_id?: number | null;
   min_size?: number | null;
   q?: string | null;
+  scope?: "same" | "across" | null;
   sort?: string;
   limit?: number;
   offset?: number;

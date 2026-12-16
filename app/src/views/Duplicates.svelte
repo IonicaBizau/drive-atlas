@@ -28,6 +28,7 @@
     kind: ui.dupes.kind === "similar" ? null : ui.dupes.kind,
     category: ui.dupes.category,
     volume_id: ui.dupes.volumeId,
+    scope: ui.dupes.scope,
     min_size: minSize,
     q: q || null,
     sort,
@@ -63,6 +64,7 @@
     ui.dupes.kind;
     ui.dupes.category;
     ui.dupes.volumeId;
+    ui.dupes.scope;
     sort;
     minSize;
     simMin;
@@ -83,12 +85,27 @@
 
   const selBytes = $derived([...selected.values()].reduce((a, i) => a + i.size, 0));
 
-  type Rule = "newest" | "oldest" | "shortest" | "longest" | "volume";
+  type Rule = "newest" | "oldest" | "shortest" | "longest" | "volume" | "per-drive";
   let keepVolume = $state<number | null>(null);
 
   /** Select every copy except one to keep, per loaded group. */
   function smartSelect(rule: Rule) {
     selected.clear();
+    if (rule === "per-drive") {
+      // Keep backups: one copy per drive stays, extra copies on the same drive go.
+      for (const g of groups) {
+        const byVol = new Map<number, Item[]>();
+        for (const e of g.entries) if (!e.covered) byVol.set(e.volume_id, [...(byVol.get(e.volume_id) ?? []), e]);
+        for (const list of byVol.values()) {
+          if (list.length < 2) continue;
+          const sorted = [...list].sort((a, b) => a.rel_path.length - b.rel_path.length);
+          for (const e of sorted.slice(1)) if (e.online) selected.set(`${e.kind}:${e.id}`, e);
+        }
+      }
+      expandAll = true;
+      if (!selected.size) toast("info", "Nothing to select", "No drive holds more than one copy of anything loaded here.");
+      return;
+    }
     for (const g of groups) {
       const cands = g.entries.filter((e) => !e.covered);
       if (cands.length < 2 && !g.entries.some((e) => e.covered)) continue;
@@ -161,6 +178,11 @@
       <div class="spacer"></div>
     {:else}
     <input type="search" placeholder="Filter by name…" bind:value={q} oninput={reloadDebounced} style="width:180px" />
+    <select bind:value={ui.dupes.scope} title="Copies on the same drive are real waste; copies on different drives are often backups">
+      <option value={null}>Anywhere</option>
+      <option value="same">Same drive</option>
+      <option value="across">Across drives (backups)</option>
+    </select>
     <select bind:value={ui.dupes.volumeId}>
       <option value={null}>All drives</option>
       {#each ov?.volumes ?? [] as v}<option value={v.id}>{v.label}</option>{/each}
@@ -206,6 +228,7 @@
     <button class="btn sm" onclick={() => smartSelect("newest")}>Keep newest</button>
     <button class="btn sm" onclick={() => smartSelect("oldest")}>Keep oldest</button>
     <button class="btn sm" onclick={() => smartSelect("shortest")}>Keep shortest path</button>
+    <button class="btn sm" title="Keep one copy on each drive (backups stay), remove extra copies within a drive" onclick={() => smartSelect("per-drive")}>Keep one per drive</button>
     <select class="sm" bind:value={keepVolume} onchange={() => keepVolume !== null && smartSelect("volume")}>
       <option value={null}>Keep the copy on…</option>
       {#each ov?.volumes ?? [] as v}<option value={v.id}>{v.label}</option>{/each}

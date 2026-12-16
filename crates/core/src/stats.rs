@@ -53,6 +53,8 @@ pub struct Overview {
     pub wasted_dir_bytes: i64,
     /// Redundant copies that sit on connected drives (can be trashed now).
     pub reclaim_now_bytes: i64,
+    /// Waste from extra copies on the *same* drive (not backups on other drives).
+    pub same_drive_bytes: i64,
     pub file_groups: i64,
     pub dir_groups: i64,
     pub categories: Vec<CategoryStat>,
@@ -132,49 +134,58 @@ pub fn overview(db: &Db) -> Result<Overview> {
     let ctx = Ctx::new(db)?;
     let sum = summary(db)?;
 
-    // Walk all duplicate entries once: reclaimable-now and per-volume waste.
+    // Walk all duplicate entries once: reclaimable-now, same-drive waste, per-volume bytes.
     let mut reclaim_now = 0i64;
+    let mut same_drive = 0i64;
     let mut vol_waste: HashMap<i64, i64> = HashMap::new();
     for kind in ["file", "dir"] {
         let sql = if kind == "file" {
             "SELECT g.hash, g.size, g.wasted, f.volume_id, d.in_dup FROM dupe_groups g
-             JOIN files f ON f.full_hash=g.hash AND f.is_link=0 JOIN dirs d ON d.id=f.dir_id
+             JOIN files f ON f.full_hash=g.hash AND f.is_link=0 AND f.pkg_id IS NULL JOIN dirs d ON d.id=f.dir_id
              WHERE g.kind='file' ORDER BY g.hash"
         } else {
             "SELECT g.hash, g.size, g.wasted, d.volume_id, COALESCE(p.in_dup,0) FROM dupe_groups g
-             JOIN dirs d ON d.content_hash=g.hash LEFT JOIN dirs p ON p.id=d.parent_id
+             JOIN dirs d ON d.content_hash=g.hash AND d.pkg_id IS NULL LEFT JOIN dirs p ON p.id=d.parent_id
              WHERE g.kind='dir' ORDER BY g.hash"
         };
         let mut st = db.conn.prepare(sql)?;
         let mut rows = st.query([])?;
-        let mut cur: Option<(Vec<u8>, i64, i64)> = None;
-        let mut online_uncovered = 0i64;
-        let flush = |cur: &Option<(Vec<u8>, i64, i64)>, on: i64, acc: &mut i64| {
-            if let Some((_, size, wasted)) = cur {
-                if *size > 0 {
-                    *acc += size * (wasted / size).min(on);
+        struct G {
+            hash: Vec<u8>,
+            size: i64,
+            wasted: i64,
+            online_uncovered: i64,
+            per_vol: HashMap<i64, i64>,
+        }
+        let flush = |g: &Option<G>, now: &mut i64, same: &mut i64| {
+            if let Some(g) = g {
+                if g.size > 0 {
+                    let units = g.wasted / g.size;
+                    *now += g.size * units.min(g.online_uncovered);
+                    let same_units: i64 = g.per_vol.values().map(|c| (c - 1).max(0)).sum();
+                    *same += g.size * units.min(same_units);
                 }
             }
         };
+        let mut cur: Option<G> = None;
         while let Some(r) = rows.next()? {
             let hash: Vec<u8> = r.get(0)?;
-            let size: i64 = r.get(1)?;
-            let wasted: i64 = r.get(2)?;
             let vol: i64 = r.get(3)?;
             let covered: i64 = r.get(4)?;
-            if cur.as_ref().map(|c| &c.0) != Some(&hash) {
-                flush(&cur, online_uncovered, &mut reclaim_now);
-                cur = Some((hash, size, wasted));
-                online_uncovered = 0;
+            if cur.as_ref().map(|c| &c.hash) != Some(&hash) {
+                flush(&cur, &mut reclaim_now, &mut same_drive);
+                cur = Some(G { hash, size: r.get(1)?, wasted: r.get(2)?, online_uncovered: 0, per_vol: HashMap::new() });
             }
+            let g = cur.as_mut().unwrap();
             if covered == 0 {
                 if ctx.mounts.contains_key(&vol) {
-                    online_uncovered += 1;
+                    g.online_uncovered += 1;
                 }
-                *vol_waste.entry(vol).or_default() += size;
+                *g.per_vol.entry(vol).or_default() += 1;
+                *vol_waste.entry(vol).or_default() += g.size;
             }
         }
-        flush(&cur, online_uncovered, &mut reclaim_now);
+        flush(&cur, &mut reclaim_now, &mut same_drive);
     }
 
     let mut volumes = sum.volumes;
@@ -198,6 +209,7 @@ pub fn overview(db: &Db) -> Result<Overview> {
         wasted_file_bytes: sum.wasted_file_bytes,
         wasted_dir_bytes: sum.wasted_dir_bytes,
         reclaim_now_bytes: reclaim_now,
+        same_drive_bytes: same_drive,
         file_groups: sum.file_groups,
         dir_groups: sum.dir_groups,
         categories,
@@ -348,6 +360,8 @@ pub struct GroupQuery {
     pub volume_id: Option<i64>,
     pub min_size: Option<i64>,
     pub q: Option<String>,
+    /// "same": copies on one drive (real waste) · "across": copies on different drives (backups).
+    pub scope: Option<String>,
     pub sort: String,
     pub limit: i64,
     pub offset: i64,
@@ -361,6 +375,7 @@ impl Default for GroupQuery {
             volume_id: None,
             min_size: None,
             q: None,
+            scope: None,
             sort: "wasted".into(),
             limit: 50,
             offset: 0,
@@ -384,6 +399,21 @@ pub fn groups(db: &Db, q: &GroupQuery) -> Result<Vec<Group>> {
     if let Some(s) = q.q.as_ref().filter(|s| !s.trim().is_empty()) {
         wh.push("g.name LIKE ?".into());
         args.push(format!("%{}%", s.trim()).into());
+    }
+    match q.scope.as_deref() {
+        Some("same") => wh.push(
+            "((g.kind='file' AND EXISTS(SELECT 1 FROM files f WHERE f.full_hash=g.hash AND f.is_link=0 AND f.pkg_id IS NULL
+                 GROUP BY f.volume_id HAVING COUNT(*)>1))
+              OR (g.kind='dir' AND EXISTS(SELECT 1 FROM dirs d WHERE d.content_hash=g.hash AND d.pkg_id IS NULL
+                 GROUP BY d.volume_id HAVING COUNT(*)>1)))"
+                .into(),
+        ),
+        Some("across") => wh.push(
+            "((g.kind='file' AND (SELECT COUNT(DISTINCT f.volume_id) FROM files f WHERE f.full_hash=g.hash AND f.is_link=0 AND f.pkg_id IS NULL)>1)
+              OR (g.kind='dir' AND (SELECT COUNT(DISTINCT d.volume_id) FROM dirs d WHERE d.content_hash=g.hash AND d.pkg_id IS NULL)>1))"
+                .into(),
+        ),
+        _ => {}
     }
     if let Some(v) = q.volume_id {
         wh.push(format!(
