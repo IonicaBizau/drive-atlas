@@ -229,12 +229,14 @@
   {/if}
 </div>
 
+<svelte:window onkeydown={(e) => e.key === "Escape" && selected.size && selected.clear()} />
+
 {#if selected.size}
   <div class="footer fade-up">
     <div class="ft card">
       <div>
         <div style="font-weight:650">{count(selected.size)} selected</div>
-        <div class="muted" style="font-size:12.5px">{bytes(selBytes)} will be freed</div>
+        <div class="muted" style="font-size:12.5px">{bytes(selBytes)} will be freed · Esc to clear</div>
       </div>
       <div class="spacer"></div>
       <button class="btn" onclick={() => selected.clear()}>Clear</button>

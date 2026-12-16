@@ -95,7 +95,7 @@
 
     <section class="card sec">
       <h2>Skipped folders</h2>
-      <p class="muted">Matching folders are never entered while indexing, so they cost no time at all.</p>
+      <p class="muted">Matching folders are never entered while indexing, so they cost no time at all. Changes apply the next time a drive is scanned.</p>
       {#each groups as [g, idxs]}
         <div class="grp">
           <div class="gh">
