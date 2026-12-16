@@ -34,6 +34,7 @@ pub struct TrashOutcome {
 }
 
 struct Row {
+    in_pkg: bool,
     vol: i64,
     rel: String,
     size: i64,
@@ -47,21 +48,21 @@ fn load(db: &Db, it: ItemRef) -> Result<Row> {
         Kind::File => db
             .conn
             .query_row(
-                "SELECT f.volume_id, d.path, f.name, f.size, f.mtime, f.full_hash FROM files f JOIN dirs d ON d.id=f.dir_id WHERE f.id=?1",
+                "SELECT f.volume_id, d.path, f.name, f.size, f.mtime, f.full_hash, f.pkg_id IS NOT NULL FROM files f JOIN dirs d ON d.id=f.dir_id WHERE f.id=?1",
                 [it.id],
                 |r| {
                     let dp: String = r.get(1)?;
                     let n: String = r.get(2)?;
-                    Ok(Row { vol: r.get(0)?, rel: join_rel(&dp, &n), size: r.get(3)?, mtime: r.get(4)?, hash: r.get(5)?, sig: None })
+                    Ok(Row { vol: r.get(0)?, rel: join_rel(&dp, &n), size: r.get(3)?, mtime: r.get(4)?, hash: r.get(5)?, sig: None, in_pkg: r.get(6)? })
                 },
             )
             .optional()?,
         Kind::Dir => db
             .conn
             .query_row(
-                "SELECT volume_id, path, total_size, mtime, content_hash, struct_sig FROM dirs WHERE id=?1",
+                "SELECT volume_id, path, total_size, mtime, content_hash, struct_sig, pkg_id IS NOT NULL FROM dirs WHERE id=?1",
                 [it.id],
-                |r| Ok(Row { vol: r.get(0)?, rel: r.get(1)?, size: r.get(2)?, mtime: r.get(3)?, hash: r.get(4)?, sig: r.get(5)? }),
+                |r| Ok(Row { vol: r.get(0)?, rel: r.get(1)?, size: r.get(2)?, mtime: r.get(3)?, hash: r.get(4)?, sig: r.get(5)?, in_pkg: r.get(6)? }),
             )
             .optional()?,
     };
@@ -130,6 +131,9 @@ pub fn trash(db: &mut Db, settings: &Settings, items: &[ItemRef]) -> Result<Tras
     for (it, r) in rows {
         let res = (|| -> Result<i64> {
             let r = r?;
+            if r.in_pkg {
+                bail!("inside a package (e.g. a Logic project or photo library) — remove the whole package instead");
+            }
             if let Some(h) = &r.hash {
                 if survivors.get(&(it.kind, h.clone())).copied().unwrap_or(0) == 0 {
                     bail!("refusing to remove every copy — keep at least one");
@@ -177,7 +181,7 @@ fn verify(path: &Path, kind: Kind, r: &Row, settings: &Settings, excl: &Excluder
                 bail!("not a folder anymore — rescan first");
             }
             let stats = WalkStats::default();
-            let tree = walk::walk(path, excl, &stats, &AtomicBool::new(false), settings.include_hidden, 8)?;
+            let tree = walk::walk(path, excl, &walk::packages(&settings.packages), &stats, &AtomicBool::new(false), settings.include_hidden, 8)?;
             let ex = stats.excluded.load(std::sync::atomic::Ordering::Relaxed);
             if ex > 0 {
                 bail!("folder contains {ex} excluded sub-folder(s) (e.g. node_modules) that were never compared — remove it manually if you're sure");

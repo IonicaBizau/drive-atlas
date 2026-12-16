@@ -159,4 +159,16 @@ sparse(f"{ws}/Downloads/Zoom.pkg", 120 * MB, 1300)
 sparse(f"{ws}/Video Edits/Timeline Render.mov", 9 * GB, 1301)
 sparse(f"{ws}/Video Edits/Proxy Media/proxy_001.mov", 2 * GB, 1302)
 
+# Packages: folders that behave like files.
+for song in ["Midnight Drive", "Summer Demo"]:
+    base = f"{ws}/Music Production/{song}.logicx"
+    small(f"{base}/Alternatives/000/ProjectData", h(song, "pd"), 400_000)
+    for t in range(6):
+        sparse(f"{base}/Resources/Audio Files/Track {t + 1}.wav", 180 * MB + t * MB, h(song, t))
+copy_tree(f"{ws}/Music Production/Midnight Drive.logicx", f"{bk}/Music/Logic Backups/Midnight Drive.logicx")
+lib = f"{pa}/Libraries/Family.photoslibrary"
+for i in range(40):
+    sparse(f"{lib}/originals/{i % 16:X}/IMG_{5000 + i}.HEIC", 3 * MB + i * 50_000, 2000 + i)
+small(f"{lib}/database/Photos.sqlite", 2100, 900_000)
+
 print(root)

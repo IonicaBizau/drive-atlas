@@ -84,7 +84,7 @@
         <span class="name ellipsis">{r.n.name}</span>
         <span class="size">{bytes(r.n.size)}</span>
       {/if}
-      {#if r.n.is_dupe && r.w > 30 && r.h > 20}<span class="dupe">dup</span>{/if}
+      {#if r.n.is_dupe && r.w > 30 && r.h > 20}<span class="dupe">dup</span>{:else if r.n.is_pkg && r.w > 40 && r.h > 20}<span class="dupe">pkg</span>{/if}
     </button>
   {/each}
 </div>

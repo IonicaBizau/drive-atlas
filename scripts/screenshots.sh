@@ -16,6 +16,7 @@ shot duplicates duplicates "" light
 shot similar duplicates "similar" light
 shot space space "" light
 shot search search "IMG_10" light
+shot search-packages search "logicx" light
 shot browse browse "Backup HDD" light
 shot drives drives "" light
 shot settings settings "" dark

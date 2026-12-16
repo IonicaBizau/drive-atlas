@@ -27,6 +27,8 @@ pub struct Item {
     pub is_dupe: bool,
     /// Inside a folder that is itself duplicated.
     pub covered: bool,
+    /// A folder that behaves like a single file (Logic project, photo library, app…).
+    pub is_pkg: bool,
 }
 
 /// Volume labels and current mounts, used to turn rows into `Item`s.
@@ -56,6 +58,7 @@ impl Ctx {
         file_count: i64,
         is_dupe: bool,
         covered: bool,
+        is_pkg: bool,
     ) -> Item {
         let label = self.vols.get(&volume_id).map(|v| v.label.clone()).unwrap_or_default();
         let mount = self.mounts.get(&volume_id);
@@ -80,6 +83,7 @@ impl Ctx {
             file_count,
             is_dupe,
             covered,
+            is_pkg,
         }
     }
 
@@ -92,7 +96,7 @@ pub const FILE_COLS: &str = "f.id, f.volume_id, f.name, d.path, f.size, f.mtime,
     (f.full_hash IS NOT NULL AND EXISTS(SELECT 1 FROM dupe_groups g WHERE g.kind='file' AND g.hash=f.full_hash)), d.in_dup";
 pub const DIR_COLS: &str = "d.id, d.volume_id, d.name, d.path, d.total_size, d.mtime, d.file_count, \
     (d.content_hash IS NOT NULL AND EXISTS(SELECT 1 FROM dupe_groups g WHERE g.kind='dir' AND g.hash=d.content_hash)), \
-    COALESCE((SELECT p.in_dup FROM dirs p WHERE p.id=d.parent_id),0)";
+    COALESCE((SELECT p.in_dup FROM dirs p WHERE p.id=d.parent_id),0), d.is_pkg, d.ext";
 
 pub fn file_item(ctx: &Ctx, r: &rusqlite::Row) -> rusqlite::Result<Item> {
     let dpath: String = r.get(3)?;
@@ -109,6 +113,7 @@ pub fn file_item(ctx: &Ctx, r: &rusqlite::Row) -> rusqlite::Result<Item> {
         1,
         r.get(7)?,
         r.get::<_, i64>(8)? != 0,
+        false,
     ))
 }
 
@@ -121,10 +126,11 @@ pub fn dir_item(ctx: &Ctx, r: &rusqlite::Row) -> rusqlite::Result<Item> {
         r.get(3)?,
         r.get(4)?,
         r.get(5)?,
-        String::new(),
+        r.get(10)?,
         r.get(6)?,
         r.get(7)?,
         r.get::<_, i64>(8)? != 0,
+        r.get::<_, i64>(9)? != 0,
     ))
 }
 
@@ -204,9 +210,7 @@ pub fn search(db: &Db, q: &SearchQuery) -> Result<SearchResult> {
         if (kind == "dir" && !q.include_dirs) || (kind == "file" && !q.include_files) {
             continue;
         }
-        if kind == "dir" && q.category.is_some() {
-            continue; // categories are about files
-        }
+
         let (alias, cols) = if kind == "file" { ("f", FILE_COLS) } else { ("d", DIR_COLS) };
         let mut wh: Vec<String> = Vec::new();
         let mut args: Vec<Value> = Vec::new();
@@ -244,6 +248,8 @@ pub fn search(db: &Db, q: &SearchQuery) -> Result<SearchResult> {
         if let Some(t) = q.modified_before {
             wh.push(format!("{alias}.mtime <= {t}"));
         }
+        // Contents of packages (Logic projects, photo libraries…) are noise in results.
+        wh.push(format!("{alias}.pkg_id IS NULL"));
         if kind == "file" {
             if let Some(c) = &q.category {
                 wh.push(category_sql(c, "f.ext"));
@@ -255,11 +261,12 @@ pub fn search(db: &Db, q: &SearchQuery) -> Result<SearchResult> {
             if q.only_dupes {
                 wh.push("d.content_hash IN (SELECT hash FROM dupe_groups WHERE kind='dir')".into());
             }
+            if let Some(c) = &q.category {
+                wh.push(format!("d.is_pkg=1 AND {}", category_sql(c, "d.ext")));
+            }
             wh.push("d.depth > 0".into());
         }
-        if wh.is_empty() && kind == "dir" {
-            continue;
-        }
+
         let order = match q.sort.as_str() {
             "size" => format!("{size_col} DESC"),
             "newest" => format!("{alias}.mtime DESC"),
@@ -268,7 +275,7 @@ pub fn search(db: &Db, q: &SearchQuery) -> Result<SearchResult> {
             _ => format!("length({alias}.name), {alias}.name"),
         };
         let from = if kind == "file" { "files f JOIN dirs d ON d.id=f.dir_id" } else { "dirs d" };
-        let wh = if wh.is_empty() { "1".into() } else { wh.join(" AND ") };
+        let wh = wh.join(" AND ");
         let limit = if kind == "dir" { (q.limit / 4).max(10) } else { q.limit };
         let sql = format!(
             "SELECT {cols} FROM {from} WHERE {wh} ORDER BY {order} LIMIT {limit} OFFSET {}",

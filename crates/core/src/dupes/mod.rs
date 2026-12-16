@@ -83,7 +83,7 @@ pub fn run(
     {
         let mut st = db.conn.prepare(
             "WITH c AS (SELECT id, size FROM files
-                        WHERE size>0 AND (size>=?1 OR dir_id IN (SELECT id FROM cand_sig_dirs))),
+                        WHERE size>0 AND ((size>=?1 AND pkg_id IS NULL) OR dir_id IN (SELECT id FROM cand_sig_dirs))),
                   s AS (SELECT size FROM c GROUP BY size HAVING COUNT(*)>1)
              SELECT f.id, f.volume_id, f.size, f.inode, f.partial_hash, f.full_hash, d.path, f.name
              FROM c JOIN files f ON f.id=c.id JOIN dirs d ON d.id=f.dir_id

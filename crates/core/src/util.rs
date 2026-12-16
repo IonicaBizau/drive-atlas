@@ -51,29 +51,35 @@ pub fn now_secs() -> i64 {
 }
 
 pub const CATEGORIES: &[&str] = &[
-    "Videos", "Photos", "Audio", "Archives", "Disk images & installers", "Documents", "Code", "Other",
+    "Videos", "Photos", "Audio", "Archives", "Apps & installers", "Documents", "Code", "Other",
 ];
 
 pub fn category_of(ext: &str) -> &'static str {
     match ext {
         "mp4" | "mov" | "mkv" | "avi" | "wmv" | "m4v" | "webm" | "flv" | "mpg" | "mpeg" | "mts"
-        | "m2ts" | "3gp" | "vob" | "braw" | "r3d" => "Videos",
+        | "m2ts" | "3gp" | "vob" | "braw" | "r3d" | "fcpbundle" | "imovielibrary" | "tvlibrary" | "theater"
+        | "fcpxmld" => "Videos",
         "jpg" | "jpeg" | "png" | "gif" | "heic" | "heif" | "tif" | "tiff" | "bmp" | "webp" | "raw"
-        | "cr2" | "cr3" | "nef" | "arw" | "dng" | "orf" | "rw2" | "raf" | "psd" | "svg" | "avif" => {
+        | "cr2" | "cr3" | "nef" | "arw" | "dng" | "orf" | "rw2" | "raf" | "psd" | "svg" | "avif"
+        | "photoslibrary" | "photolibrary" | "migratedphotolibrary" | "aplibrary" | "lrlibrary" | "lrdata"
+        | "lrcat" => {
             "Photos"
         }
         "mp3" | "m4a" | "aac" | "flac" | "wav" | "aiff" | "aif" | "ogg" | "opus" | "wma" | "alac"
-        | "mid" => "Audio",
+        | "mid" | "logicx" | "logic" | "band" | "musiclibrary" | "aupreset" => "Audio",
         "zip" | "rar" | "7z" | "tar" | "gz" | "tgz" | "bz2" | "xz" | "zst" | "lz4" => "Archives",
         "dmg" | "iso" | "pkg" | "exe" | "msi" | "img" | "vmdk" | "vdi" | "vhd" | "vhdx" | "qcow2"
-        | "appimage" | "deb" | "rpm" | "ipsw" | "sparseimage" | "sparsebundle" => {
-            "Disk images & installers"
+        | "appimage" | "deb" | "rpm" | "ipsw" | "sparseimage" | "sparsebundle" | "app" | "mpkg" | "xip" => {
+            "Apps & installers"
         }
         "pdf" | "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "txt" | "md" | "rtf" | "odt"
-        | "ods" | "odp" | "pages" | "numbers" | "key" | "epub" | "csv" | "mobi" => "Documents",
+        | "ods" | "odp" | "pages" | "numbers" | "key" | "epub" | "csv" | "mobi" | "rtfd" | "scriv" | "graffle"
+        | "dtbase2" => "Documents",
         "rs" | "js" | "ts" | "tsx" | "jsx" | "py" | "rb" | "go" | "java" | "kt" | "swift" | "c"
         | "h" | "cpp" | "hpp" | "cs" | "php" | "html" | "css" | "scss" | "json" | "yml" | "yaml"
-        | "toml" | "xml" | "sh" | "sql" | "vue" | "svelte" | "lock" | "map" => "Code",
+        | "toml" | "xml" | "sh" | "sql" | "vue" | "svelte" | "lock" | "map" | "xcodeproj" | "xcworkspace"
+        | "playground" | "framework" | "bundle" | "plugin" | "kext" | "appex" | "xpc" | "vst" | "vst3"
+        | "component" | "aaxplugin" => "Code",
         _ => "Other",
     }
 }
@@ -91,7 +97,11 @@ pub fn exts_of_category(cat: &str) -> Vec<&'static str> {
         "txt", "md", "rtf", "odt", "ods", "odp", "pages", "numbers", "key", "epub", "csv", "mobi",
         "rs", "js", "ts", "tsx", "jsx", "py", "rb", "go", "java", "kt", "swift", "c", "h", "cpp",
         "hpp", "cs", "php", "html", "css", "scss", "json", "yml", "yaml", "toml", "xml", "sh",
-        "sql", "vue", "svelte", "lock", "map",
+        "sql", "vue", "svelte", "lock", "map", "fcpbundle", "imovielibrary", "tvlibrary", "theater",
+        "fcpxmld", "photoslibrary", "photolibrary", "migratedphotolibrary", "aplibrary", "lrlibrary",
+        "lrdata", "lrcat", "logicx", "logic", "band", "musiclibrary", "aupreset", "app", "mpkg", "xip",
+        "rtfd", "scriv", "graffle", "dtbase2", "xcodeproj", "xcworkspace", "playground", "framework",
+        "bundle", "plugin", "kext", "appex", "xpc", "vst", "vst3", "component", "aaxplugin",
     ];
     ALL.iter().copied().filter(|e| category_of(e) == cat).collect()
 }

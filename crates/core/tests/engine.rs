@@ -327,3 +327,41 @@ fn rescan_uses_indexed_roots_only() {
     let r = run(paths);
     assert_eq!(r.files, 3); // Other/ is never walked
 }
+
+#[test]
+fn packages_behave_like_single_files() {
+    let fx = fixture();
+    // Two copies of a Logic project plus a different project sharing one audio file.
+    for top in ["Music/Song.logicx", "Backup/Song.logicx"] {
+        write(&fx.root.join(top).join("Alternatives/000/ProjectData"), &bytes(60, 40_000));
+        write(&fx.root.join(top).join("Resources/Audio/vocals.wav"), &bytes(61, 300_000));
+    }
+    write(&fx.root.join("Music/Other.logicx/Alternatives/000/ProjectData"), &bytes(62, 40_000));
+    write(&fx.root.join("Music/Other.logicx/Resources/Audio/vocals.wav"), &bytes(61, 300_000));
+    let d = index(&fx, "T").dupes.unwrap();
+    let db = Db::open(&fx.db).unwrap();
+    let dirs = stats::groups(&db, &GroupQuery { kind: Some("dir".into()), ..Default::default() }).unwrap();
+    // The whole project is the duplicate…
+    assert_eq!(dirs.len(), 1, "{dirs:?}");
+    assert_eq!(dirs[0].name, "Song.logicx");
+    assert!(dirs[0].entries.iter().all(|e| e.is_pkg && e.ext == "logicx"));
+    // …and files inside packages are never offered on their own (shared vocals.wav).
+    assert_eq!(d.file_groups, 0, "{d:?}");
+    // Packages count as Audio in the space breakdown, as 3 items.
+    let cats = stats::categories(&db, None).unwrap();
+    let audio = cats.iter().find(|c| c.name == "Audio").unwrap();
+    assert_eq!(audio.files, 3);
+    assert_eq!(audio.bytes, 3 * 340_000);
+    // Search finds the package, not its innards.
+    let s = search::search(&db, &SearchQuery { q: "vocals".into(), ..Default::default() }).unwrap();
+    assert!(s.files.is_empty());
+    let s = search::search(&db, &SearchQuery { q: "song".into(), ..Default::default() }).unwrap();
+    assert_eq!(s.dirs.len(), 2);
+    // Inner files can't be trashed individually.
+    let inner: i64 = db.conn.query_row("SELECT id FROM files WHERE name='vocals.wav' LIMIT 1", [], |r| r.get(0)).unwrap();
+    drop(db);
+    let mut db = Db::open(&fx.db).unwrap();
+    let out = actions::trash(&mut db, &fx.settings, &[ItemRef { kind: Kind::File, id: inner }]).unwrap();
+    assert_eq!(out.trashed.len(), 0);
+    assert!(out.failed[0].1.contains("package"));
+}

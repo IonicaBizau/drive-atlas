@@ -18,6 +18,8 @@ export interface Item {
   file_count: number;
   is_dupe: boolean;
   covered: boolean;
+  /** Folder that behaves like a file: Logic project, photo library, app… */
+  is_pkg: boolean;
 }
 
 export interface VolumeRow {
@@ -105,7 +107,7 @@ export interface Summary {
   dir_groups: number;
 }
 
-export const CATEGORIES = ["Videos", "Photos", "Audio", "Archives", "Documents", "Disk images & installers", "Code", "Other"];
+export const CATEGORIES = ["Videos", "Photos", "Audio", "Archives", "Documents", "Apps & installers", "Code", "Other"];
 
 export interface MountedVolume {
   key: string;
@@ -155,6 +157,7 @@ export interface TreeNode {
   size: number;
   file_count: number;
   is_dupe: boolean;
+  is_pkg: boolean;
 }
 
 export interface GroupQuery {
@@ -191,6 +194,7 @@ export interface Settings {
   hdd_threads: number;
   find_dupes_after_scan: boolean;
   verify_before_trash: boolean;
+  packages: string[];
 }
 
 export type Progress =

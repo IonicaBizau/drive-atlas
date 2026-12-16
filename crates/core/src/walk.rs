@@ -27,6 +27,8 @@ pub struct DirNode {
     pub total_size: u64,
     pub file_count: u64,
     pub dir_count: u64,
+    /// A package (e.g. `Song.logicx`): behaves like one file.
+    pub is_pkg: bool,
     /// Hash of the sorted children `(name, size)` / `(name, child sig)`. The
     /// folder's own name is not included, so renamed copies still match.
     pub sig: [u8; 16],
@@ -42,8 +44,23 @@ pub struct WalkStats {
     pub current: Mutex<String>,
 }
 
+/// Lower-case folder extensions that make a folder a package.
+pub type Packages = std::collections::HashSet<String>;
+
+pub fn packages(list: &[String]) -> Packages {
+    list.iter().map(|s| s.trim().trim_start_matches('.').to_lowercase()).filter(|s| !s.is_empty()).collect()
+}
+
+pub fn is_pkg_name(pkgs: &Packages, name: &str) -> bool {
+    !pkgs.is_empty() && {
+        let e = crate::util::ext_of(name);
+        !e.is_empty() && pkgs.contains(&e)
+    }
+}
+
 pub struct WalkCtx<'a> {
     pub excl: &'a Excluder,
+    pub pkgs: &'a Packages,
     pub stats: &'a WalkStats,
     pub cancel: &'a AtomicBool,
     pub include_hidden: bool,
@@ -126,6 +143,7 @@ impl DirNode {
 pub fn walk(
     root: &Path,
     excl: &Excluder,
+    pkgs: &Packages,
     stats: &WalkStats,
     cancel: &AtomicBool,
     include_hidden: bool,
@@ -133,7 +151,7 @@ pub fn walk(
 ) -> Result<DirNode> {
     let md = fs::metadata(root).with_context(|| format!("cannot read {}", root.display()))?;
     anyhow::ensure!(md.is_dir(), "{} is not a folder", root.display());
-    let ctx = WalkCtx { excl, stats, cancel, include_hidden, root_dev: dev_of(&md) };
+    let ctx = WalkCtx { excl, pkgs, stats, cancel, include_hidden, root_dev: dev_of(&md) };
     let name = root
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -143,11 +161,12 @@ pub fn walk(
         .stack_size(32 << 20)
         .build()?;
     let root = root.to_path_buf();
-    Ok(pool.install(|| walk_dir(&ctx, root, name, mtime_of(&md))))
+    Ok(pool.install(|| walk_dir(&ctx, root, name, mtime_of(&md), false)))
 }
 
-fn walk_dir(ctx: &WalkCtx, path: PathBuf, name: String, mtime: i64) -> DirNode {
-    let mut node = DirNode { name, mtime, ..Default::default() };
+fn walk_dir(ctx: &WalkCtx, path: PathBuf, name: String, mtime: i64, in_pkg: bool) -> DirNode {
+    let is_pkg = !in_pkg && is_pkg_name(ctx.pkgs, &name);
+    let mut node = DirNode { name, mtime, is_pkg, ..Default::default() };
     if ctx.cancel.load(Relaxed) {
         return node;
     }
@@ -233,7 +252,7 @@ fn walk_dir(ctx: &WalkCtx, path: PathBuf, name: String, mtime: i64) -> DirNode {
 
     node.dirs = subdirs
         .into_par_iter()
-        .map(|(p, n, m)| walk_dir(ctx, p, n, m))
+        .map(|(p, n, m)| walk_dir(ctx, p, n, m, in_pkg || is_pkg))
         .collect();
     node.finish();
     node

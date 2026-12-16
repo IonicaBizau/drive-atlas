@@ -216,7 +216,7 @@ fn main() -> Result<()> {
                 for g in groups {
                     println!(
                         "\n{} {} — {} × {} ({} reclaimable)",
-                        if g.kind == "dir" { "📁" } else { "📄" },
+                        if g.entries.iter().any(|e| e.is_pkg) { "📦" } else if g.kind == "dir" { "📁" } else { "📄" },
                         g.name,
                         g.copies,
                         human(g.size),

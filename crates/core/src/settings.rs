@@ -28,6 +28,31 @@ pub struct Settings {
     pub find_dupes_after_scan: bool,
     /// Re-hash files before moving them to the trash.
     pub verify_before_trash: bool,
+    /// Folder extensions treated as single files ("packages"): Logic projects,
+    /// photo libraries, app bundles… Their contents are indexed but never
+    /// reported or removed individually.
+    pub packages: Vec<String>,
+}
+
+pub fn default_packages() -> Vec<String> {
+    [
+        // audio projects
+        "logicx", "logic", "band", "aupreset",
+        // photo & video libraries
+        "photoslibrary", "photolibrary", "migratedphotolibrary", "aplibrary", "lrlibrary", "lrdata",
+        "fcpbundle", "imovielibrary", "tvlibrary", "musiclibrary", "theater", "fcpxmld",
+        // apps & plug-ins
+        "app", "framework", "bundle", "plugin", "kext", "appex", "xpc", "prefpane", "saver",
+        "qlgenerator", "mdimporter", "component", "vst", "vst3", "aaxplugin", "mpkg",
+        // documents
+        "rtfd", "pages", "numbers", "key", "scriv", "graffle", "dtbase2", "xcodeproj",
+        "xcworkspace", "playground",
+        // disk images
+        "sparsebundle",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect()
 }
 
 fn rule(pattern: &str, group: &str, enabled: bool) -> ExcludeRule {
@@ -74,6 +99,7 @@ impl Default for Settings {
             hdd_threads: 2,
             find_dupes_after_scan: true,
             verify_before_trash: true,
+            packages: default_packages(),
         }
     }
 }

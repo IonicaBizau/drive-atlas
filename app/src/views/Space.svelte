@@ -124,7 +124,7 @@
               <span class="sw" style="background:{CATEGORY_COLORS[c.name]}"></span>
               <span class="cn ellipsis">{c.name}</span>
               <b class="num">{bytes(c.bytes)}</b>
-              <span class="faint num">{plural(c.files, "file")}</span>
+              <span class="faint num">{plural(c.files, "item")}</span>
               {#if c.wasted > 0}<span class="badge accent" title="Duplicates in this category">{bytes(c.wasted)} dup</span>{/if}
             </div>
           {/each}

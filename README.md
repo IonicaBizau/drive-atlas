@@ -34,6 +34,10 @@ without the drives being connected.
   read; hashes are cached, so re-checks only read new or changed files.
 - **Duplicate folders** — Merkle-style folder hashes find whole copied trees (even renamed copies)
   and report only the *topmost* duplicate folder instead of thousands of file matches.
+- **Packages handled as files** — Logic projects (`.logicx`), Photos/Lightroom libraries, Final Cut
+  and iMovie libraries, apps, `.rtfd`, `.sparsebundle` and more are indexed as one item of their type,
+  compared as a whole, and their contents are never listed or removed one by one (that would corrupt
+  them). You can still look inside when browsing. The extension list is editable.
 - **Similar folders** — near-copies (an outdated backup next to the original) with the share in
   common and the files unique to each side, so you can merge before deleting.
 - **Space analysis** — treemap per drive, breakdown by file type, largest files/folders, old & large
@@ -53,13 +57,15 @@ without the drives being connected.
 | --- | --- |
 | ![Space](docs/screenshots/space.png) | ![Browse](docs/screenshots/browse.png) |
 
-| Similar folders | Drives |
+| Similar folders | Packages (Logic projects) in search |
 | --- | --- |
-| ![Similar](docs/screenshots/similar.png) | ![Drives](docs/screenshots/drives.png) |
+| ![Similar](docs/screenshots/similar.png) | ![Packages](docs/screenshots/search-packages.png) |
 
-| Dark mode | Settings |
+| Drives | Settings |
 | --- | --- |
-| ![Dark](docs/screenshots/dashboard-dark.png) | ![Settings](docs/screenshots/settings.png) |
+| ![Drives](docs/screenshots/drives.png) | ![Settings](docs/screenshots/settings.png) |
+
+<p align="center"><img src="docs/screenshots/dashboard-dark.png" width="80%" alt="Dark mode"></p>
 
 ## Performance
 

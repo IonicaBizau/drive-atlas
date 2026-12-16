@@ -21,6 +21,10 @@
     api.summary().then((o) => (vols = o.volumes));
   });
 
+  // Packages (Logic projects, photo libraries…) are shown with files.
+  const dirs = $derived((res?.dirs ?? []).filter((d) => !d.is_pkg));
+  const files = $derived([...(res?.dirs ?? []).filter((d) => d.is_pkg), ...(res?.files ?? [])]);
+
   const hasFilter = $derived(volumeId !== null || online !== null || category !== null || onlyDupes || minSize !== null);
 
   let seq = 0;
@@ -121,19 +125,19 @@
         Results include drives that aren't plugged in, so you know exactly which disk to grab.
       </p>
     </div>
-  {:else if !res.dirs.length && !res.files.length}
+  {:else if !dirs.length && !files.length}
     <div class="card empty"><Icon name="search" size={28} /><div>No matches.</div></div>
   {:else}
-    {#if res.dirs.length}
-      <h3 class="sec">Folders <span class="faint">{count(res.dirs.length)}</span></h3>
+    {#if dirs.length}
+      <h3 class="sec">Folders <span class="faint">{count(dirs.length)}</span></h3>
       <div class="card list">
-        {#each res.dirs as d (d.id)}<ItemRow item={d} canTrash={false} />{/each}
+        {#each dirs as d (d.id)}<ItemRow item={d} canTrash={false} />{/each}
       </div>
     {/if}
-    {#if res.files.length}
-      <h3 class="sec">Files <span class="faint">{count(res.files.length)}{res.files.length >= 300 ? "+" : ""}</span></h3>
+    {#if files.length}
+      <h3 class="sec">Files <span class="faint">{count(files.length)}{res.files.length >= 300 ? "+" : ""}</span></h3>
       <div class="card list">
-        {#each res.files as f (f.id)}<ItemRow item={f} />{/each}
+        {#each files as f (f.kind + f.id)}<ItemRow item={f} />{/each}
       </div>
     {/if}
   {/if}

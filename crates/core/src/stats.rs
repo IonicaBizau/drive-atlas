@@ -212,22 +212,25 @@ pub fn categories(db: &Db, volume_id: Option<i64>) -> Result<Vec<CategoryStat>> 
         .map(|c| (*c, CategoryStat { name: c.to_string(), files: 0, bytes: 0, wasted: 0 }))
         .collect();
     let (wh, args): (&str, Vec<i64>) = match volume_id {
-        Some(v) => ("WHERE volume_id=?1", vec![v]),
+        Some(v) => ("AND volume_id=?1", vec![v]),
         None => ("", vec![]),
     };
-    let mut st = db
-        .conn
-        .prepare(&format!("SELECT ext, COUNT(*), SUM(size) FROM files {wh} GROUP BY ext"))?;
+    // A package (Logic project, photo library…) counts as one item of its own type.
+    let mut st = db.conn.prepare(&format!(
+        "SELECT ext, COUNT(*), SUM(size) FROM files WHERE pkg_id IS NULL {wh} GROUP BY ext
+         UNION ALL
+         SELECT ext, COUNT(*), SUM(total_size) FROM dirs WHERE is_pkg=1 AND pkg_id IS NULL {wh} GROUP BY ext"
+    ))?;
     let mut rows = st.query(rusqlite::params_from_iter(args.iter()))?;
     while let Some(r) = rows.next()? {
         let ext: String = r.get(0)?;
         let c = by.get_mut(category_of(&ext)).unwrap();
         c.files += r.get::<_, i64>(1)?;
-        c.bytes += r.get::<_, i64>(2)?;
+        c.bytes += r.get::<_, Option<i64>>(2)?.unwrap_or(0);
     }
     let mut st = db
         .conn
-        .prepare("SELECT ext, SUM(wasted) FROM dupe_groups WHERE kind='file' GROUP BY ext")?;
+        .prepare("SELECT ext, SUM(wasted) FROM dupe_groups WHERE kind='file' OR ext<>'' GROUP BY ext")?;
     let mut rows = st.query([])?;
     while let Some(r) = rows.next()? {
         let ext: String = r.get(0)?;
@@ -281,7 +284,7 @@ pub fn file_list(db: &Db, q: &FileListQuery) -> Result<Vec<Item>> {
     if q.kind == "largest_dirs" {
         // Folders that are big on their own, not just because one child is big.
         let sql = format!(
-            "SELECT {DIR_COLS} FROM dirs d WHERE d.depth>0 AND d.total_size>0 {}
+            "SELECT {DIR_COLS} FROM dirs d WHERE d.depth>0 AND d.total_size>0 AND d.is_pkg=0 AND d.pkg_id IS NULL {}
              AND NOT EXISTS (SELECT 1 FROM dirs c WHERE c.parent_id=d.id AND c.total_size > d.total_size*0.8)
              ORDER BY d.total_size DESC LIMIT {} OFFSET {}",
             vol.replace("{a}", "d"),
@@ -305,16 +308,35 @@ pub fn file_list(db: &Db, q: &FileListQuery) -> Result<Vec<Item>> {
         cond = format!("{cond} AND {}", category_sql(c, "f.ext"));
     }
     let sql = format!(
-        "SELECT {FILE_COLS} FROM files f JOIN dirs d ON d.id=f.dir_id WHERE {cond} {} ORDER BY f.size DESC LIMIT {} OFFSET {}",
+        "SELECT {FILE_COLS} FROM files f JOIN dirs d ON d.id=f.dir_id WHERE {cond} AND f.pkg_id IS NULL {} ORDER BY f.size DESC LIMIT {} OFFSET {}",
         vol.replace("{a}", "f"),
-        q.limit,
-        q.offset
+        q.limit + q.offset,
+        0
     );
-    Ok(db
+    let mut items = db
         .conn
         .prepare(&sql)?
         .query_map([], |r| file_item(&ctx, r))?
-        .collect::<rusqlite::Result<Vec<_>>>()?)
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    // Packages behave like files in these lists.
+    let pcond = match q.kind.as_str() {
+        "old_large" => Some(format!("d.total_size >= 104857600 AND d.mtime < {old}")),
+        "largest" => Some("1".to_string()),
+        _ => None,
+    };
+    if let Some(mut pc) = pcond {
+        if let Some(c) = &q.category {
+            pc = format!("{pc} AND {}", category_sql(c, "d.ext"));
+        }
+        let sql = format!(
+            "SELECT {DIR_COLS} FROM dirs d WHERE d.is_pkg=1 AND d.pkg_id IS NULL AND {pc} {} ORDER BY d.total_size DESC LIMIT {}",
+            vol.replace("{a}", "d"),
+            q.limit + q.offset
+        );
+        items.extend(db.conn.prepare(&sql)?.query_map([], |r| dir_item(&ctx, r))?.collect::<rusqlite::Result<Vec<_>>>()?);
+        items.sort_by(|a, b| b.size.cmp(&a.size));
+    }
+    Ok(items.into_iter().skip(q.offset as usize).take(q.limit as usize).collect())
 }
 
 #[derive(Deserialize, Debug, Clone)]
@@ -433,13 +455,14 @@ pub struct TreeNode {
     pub size: i64,
     pub file_count: i64,
     pub is_dupe: bool,
+    pub is_pkg: bool,
 }
 
 pub fn treemap(db: &Db, dir_id: i64) -> Result<Vec<TreeNode>> {
     let mut v: Vec<TreeNode> = db
         .conn
         .prepare(
-            "SELECT id, name, total_size, file_count, in_dup FROM dirs WHERE parent_id=?1 AND total_size>0
+            "SELECT id, name, total_size, file_count, in_dup, is_pkg FROM dirs WHERE parent_id=?1 AND total_size>0
              ORDER BY total_size DESC",
         )?
         .query_map([dir_id], |r| {
@@ -449,6 +472,7 @@ pub fn treemap(db: &Db, dir_id: i64) -> Result<Vec<TreeNode>> {
                 size: r.get(2)?,
                 file_count: r.get(3)?,
                 is_dupe: r.get::<_, i64>(4)? != 0,
+                is_pkg: r.get::<_, i64>(5)? != 0,
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
@@ -458,7 +482,7 @@ pub fn treemap(db: &Db, dir_id: i64) -> Result<Vec<TreeNode>> {
                 Ok((r.get(0)?, r.get(1)?))
             })?;
     if s.unwrap_or(0) > 0 {
-        v.push(TreeNode { id: None, name: format!("{n} files"), size: s.unwrap(), file_count: n, is_dupe: false });
+        v.push(TreeNode { id: None, name: format!("{n} files"), size: s.unwrap(), file_count: n, is_dupe: false, is_pkg: false });
     }
     Ok(v)
 }
@@ -486,8 +510,8 @@ pub fn similar_folders(db: &Db, min_similarity: f64, limit: usize) -> Result<Vec
     {
         let mut st = db.conn.prepare(
             "SELECT full_hash, size, dir_id FROM files
-             WHERE size>0 AND is_link=0 AND full_hash IN
-               (SELECT full_hash FROM files WHERE full_hash IS NOT NULL AND size>0 AND is_link=0
+             WHERE size>0 AND is_link=0 AND pkg_id IS NULL AND full_hash IN
+               (SELECT full_hash FROM files WHERE full_hash IS NOT NULL AND size>0 AND is_link=0 AND pkg_id IS NULL
                 GROUP BY full_hash HAVING COUNT(DISTINCT dir_id)>1)",
         )?;
         let mut rows = st.query([])?;
@@ -528,8 +552,8 @@ pub fn similar_folders(db: &Db, min_similarity: f64, limit: usize) -> Result<Vec
         if sim < min_similarity {
             continue;
         }
-        let (ia, ha) = dir_q.query_row([a], |r| Ok((dir_item(&ctx, r)?, r.get::<_, Option<Vec<u8>>>(9)?)))?;
-        let (ib, hb) = dir_q.query_row([b], |r| Ok((dir_item(&ctx, r)?, r.get::<_, Option<Vec<u8>>>(9)?)))?;
+        let (ia, ha) = dir_q.query_row([a], |r| Ok((dir_item(&ctx, r)?, r.get::<_, Option<Vec<u8>>>(11)?)))?;
+        let (ib, hb) = dir_q.query_row([b], |r| Ok((dir_item(&ctx, r)?, r.get::<_, Option<Vec<u8>>>(11)?)))?;
         if ha.is_some() && ha == hb {
             continue; // exact duplicates are reported elsewhere
         }

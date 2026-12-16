@@ -8,6 +8,14 @@
   let s = $state<Settings | null>(null);
   let info = $state<{ path: string; size: number } | null>(null);
   let newPattern = $state("");
+  let newPkg = $state("");
+  function addPkg() {
+    const e = newPkg.trim().replace(/^\./, "").toLowerCase();
+    if (!s || !e || s.packages.includes(e)) return;
+    s.packages.push(e);
+    newPkg = "";
+    save();
+  }
   let saved = $state(false);
   let theme = $state<Theme>(currentTheme());
 
@@ -123,6 +131,27 @@
         <div class="spacer"></div>
         <button class="btn ghost" onclick={reset}>Reset to defaults</button>
       </div>
+    </section>
+
+    <section class="card sec">
+      <h2>Packages</h2>
+      <p class="muted">
+        Folders with these extensions work like single files — Logic projects, photo libraries, apps. They're indexed as one
+        item of their type, compared as a whole, and their contents are never listed or removed one by one.
+      </p>
+      <div class="chips">
+        {#each s.packages as p, i (p)}
+          <span class="chip on">
+            <span class="mono">.{p}</span>
+            <button class="rm" title="Remove" onclick={() => { s!.packages.splice(i, 1); save(); }}><Icon name="x" size={12} /></button>
+          </span>
+        {/each}
+      </div>
+      <div class="addrow">
+        <input type="text" placeholder="Add an extension, e.g. fcpbundle" bind:value={newPkg} onkeydown={(e) => e.key === "Enter" && addPkg()} />
+        <button class="btn" onclick={addPkg} disabled={!newPkg.trim()}><Icon name="plus" size={15} /> Add</button>
+      </div>
+      <p class="faint small" style="margin:10px 0 0">Changes apply the next time a drive is scanned.</p>
     </section>
 
     <section class="card sec">

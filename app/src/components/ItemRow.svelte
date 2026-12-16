@@ -27,8 +27,9 @@
     note?: string;
   } = $props();
 
+  const folderLike = $derived(item.kind === "dir" && !item.is_pkg);
   function primary() {
-    if (item.kind === "dir") browseTo(item.id);
+    if (folderLike) browseTo(item.id);
     else if (item.online) openItem(item);
   }
 </script>
@@ -40,16 +41,17 @@
   {#if item.kind === "file" && item.online && item.abs_path && isImage(item.ext)}
     <Thumb path={item.abs_path} size={34} ext={item.ext} />
   {:else}
-    <FileIcon kind={item.kind} ext={item.ext} />
+    <FileIcon kind={item.kind} ext={item.ext} pkg={item.is_pkg} />
   {/if}
-  <button class="main" ondblclick={primary} onclick={() => item.kind === "dir" && browseTo(item.id)}>
+  <button class="main" ondblclick={primary} onclick={() => folderLike && browseTo(item.id)}>
     <div class="name ellipsis">
       {item.name}
       {#if item.is_dupe}<span class="badge accent tiny">duplicate</span>{:else if item.covered}<span class="badge accent tiny">in duplicate folder</span>{/if}
+      {#if item.is_pkg}<span class="badge tiny" title="A folder that works like a single file">package</span>{/if}
       {#if note}<span class="badge warn tiny">{note}</span>{/if}
     </div>
     <div class="path ellipsis selectable" title={item.display_path}>
-      {#if showPath}{parentPath(item.rel_path)}{:else if item.kind === "dir"}{item.file_count.toLocaleString()} files · {date(item.mtime)}{:else}{date(item.mtime)}{/if}
+      {#if showPath}{parentPath(item.rel_path)}{:else if item.is_pkg}{item.file_count.toLocaleString()} items inside · {date(item.mtime)}{:else if item.kind === "dir"}{item.file_count.toLocaleString()} files · {date(item.mtime)}{:else}{date(item.mtime)}{/if}
     </div>
   </button>
   {#if showDrive}
@@ -62,16 +64,21 @@
     {#if maxSize > 0}
       <div class="bar mini"><span style="width:{Math.max(2, (item.size / maxSize) * 100)}%;background:var(--accent)"></span></div>
     {:else}
-      <div class="date">{item.kind === "dir" ? `${item.file_count.toLocaleString()} files` : date(item.mtime)}</div>
+      <div class="date">{folderLike ? `${item.file_count.toLocaleString()} files` : date(item.mtime)}</div>
     {/if}
   </div>
   <div class="acts">
     <button class="icon-btn" title="Show in Finder / Explorer" disabled={!item.online} onclick={() => reveal(item)}>
       <Icon name="reveal" size={17} />
     </button>
-    {#if item.kind === "file"}
+    {#if !folderLike}
       <button class="icon-btn" title="Open" disabled={!item.online} onclick={() => openItem(item)}>
         <Icon name="external" size={16} />
+      </button>
+    {/if}
+    {#if item.is_pkg}
+      <button class="icon-btn" title="Show package contents" onclick={() => browseTo(item.id)}>
+        <Icon name="folderOpen" size={16} />
       </button>
     {/if}
     {#if canTrash}

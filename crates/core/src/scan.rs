@@ -55,6 +55,7 @@ pub fn run(
 ) -> Result<ScanReport> {
     let t0 = Instant::now();
     let excl = Excluder::new(&settings.excludes)?;
+    let pkgs = walk::packages(&settings.packages);
 
     // Resolve roots → volumes, dropping roots nested inside other roots.
     let mut jobs: BTreeMap<String, Job> = BTreeMap::new();
@@ -134,14 +135,15 @@ pub fn run(
             .iter()
             .map(|(key, job)| {
                 let vol_id = vol_ids[key];
-                let (db, stats, excl, errors, walk_ms, changes) = (&db, &stats, &excl, &errors, &walk_ms, &changes);
+                let (db, stats, excl, errors, walk_ms, changes, pkgs) =
+                    (&db, &stats, &excl, &errors, &walk_ms, &changes, &pkgs);
                 s.spawn(move || {
                     let threads = match job.vol.is_ssd {
                         Some(false) => settings.hdd_threads,
                         _ => settings.ssd_threads,
                     };
                     for (abs, rel) in &job.roots {
-                        let tree = walk::walk(abs, excl, stats, cancel, settings.include_hidden, threads);
+                        let tree = walk::walk(abs, excl, pkgs, stats, cancel, settings.include_hidden, threads);
                         {
                             let mut w = walk_ms.lock().unwrap();
                             *w = (*w).max(t0.elapsed().as_millis() as u64);

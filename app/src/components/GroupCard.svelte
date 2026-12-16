@@ -20,6 +20,7 @@
   const nSel = $derived(group.entries.filter((e) => selected.has(key(e))).length);
   const preview = $derived(group.entries.find((e) => e.online && e.abs_path && isImage(e.ext)));
   const allOffline = $derived(group.entries.every((e) => !e.online));
+  const isPkg = $derived(group.entries.some((e) => e.is_pkg));
 
   function toggle(i: Item) {
     const k = key(i);
@@ -38,13 +39,13 @@
     {#if preview?.abs_path}
       <Thumb path={preview.abs_path} size={42} ext={preview.ext} />
     {:else}
-      <FileIcon kind={group.kind} ext={group.entries[0]?.ext ?? ""} size={42} />
+      <FileIcon kind={group.kind} ext={group.entries[0]?.ext ?? ""} pkg={isPkg} size={42} />
     {/if}
     <div class="title">
       <div class="name ellipsis">{group.name}</div>
       <div class="sub">
         {group.copies} copies × {bytes(group.size)}
-        {#if group.kind === "dir"} · {group.file_count.toLocaleString()} files each{/if}
+        {#if isPkg} · package{:else if group.kind === "dir"} · {group.file_count.toLocaleString()} files each{/if}
         {#if allOffline} · <span class="faint">all on disconnected drives</span>{/if}
       </div>
     </div>
@@ -66,7 +67,7 @@
             title={!e.online ? `Connect ${e.volume_label} to remove this copy` : e.covered ? "Inside a duplicate folder — handle the folder instead" : "Select to remove"}
             onchange={() => toggle(e)}
           />
-          <button class="path selectable" title={e.display_path} ondblclick={() => (e.kind === "dir" ? browseTo(e.id) : openItem(e))}>
+          <button class="path selectable" title={e.display_path} ondblclick={() => (e.kind === "dir" && !e.is_pkg ? browseTo(e.id) : openItem(e))}>
             <span class="ellipsis">{rel(e)}</span>
           </button>
           {#if e.covered}<span class="badge warn">inside duplicate folder</span>{/if}
@@ -75,7 +76,7 @@
           <button class="icon-btn" title="Show in Finder / Explorer" disabled={!e.online} onclick={() => reveal(e)}>
             <Icon name="reveal" size={16} />
           </button>
-          {#if e.kind === "dir"}
+          {#if e.kind === "dir" && !e.is_pkg}
             <button class="icon-btn" title="Browse" onclick={() => browseTo(e.id)}><Icon name="folderOpen" size={16} /></button>
           {:else}
             <button class="icon-btn" title="Open" disabled={!e.online} onclick={() => openItem(e)}><Icon name="external" size={15} /></button>

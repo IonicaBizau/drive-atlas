@@ -42,7 +42,10 @@ CREATE TABLE IF NOT EXISTS dirs(
   dir_count INTEGER NOT NULL DEFAULT 0,
   struct_sig BLOB,
   content_hash BLOB,
-  in_dup INTEGER NOT NULL DEFAULT 0
+  in_dup INTEGER NOT NULL DEFAULT 0,
+  is_pkg INTEGER NOT NULL DEFAULT 0,
+  pkg_id INTEGER,
+  ext TEXT NOT NULL DEFAULT ''
 );
 CREATE UNIQUE INDEX IF NOT EXISTS dirs_vol_path ON dirs(volume_id, path);
 CREATE INDEX IF NOT EXISTS dirs_parent ON dirs(parent_id);
@@ -59,7 +62,8 @@ CREATE TABLE IF NOT EXISTS files(
   inode INTEGER NOT NULL,
   partial_hash BLOB,
   full_hash BLOB,
-  is_link INTEGER NOT NULL DEFAULT 0
+  is_link INTEGER NOT NULL DEFAULT 0,
+  pkg_id INTEGER
 );
 CREATE INDEX IF NOT EXISTS files_dir ON files(dir_id);
 CREATE INDEX IF NOT EXISTS files_size ON files(size);
@@ -128,6 +132,7 @@ impl Db {
              PRAGMA cache_size=-262144; PRAGMA mmap_size=1073741824;",
         )?;
         conn.execute_batch(SCHEMA)?;
+        migrate(&conn)?;
         Ok(Db { conn })
     }
 
@@ -260,6 +265,8 @@ impl Db {
             fc: i64,
             dc: i64,
             sig: Option<Vec<u8>>,
+            is_pkg: bool,
+            pkg: Option<i64>,
             seen: bool,
         }
         struct OldFile {
@@ -267,11 +274,12 @@ impl Db {
             size: i64,
             mtime: i64,
             inode: i64,
+            pkg: Option<i64>,
         }
         let mut old_dirs: HashMap<String, OldDir> = HashMap::new();
         {
             let mut st = tx.prepare(
-                "SELECT id, path, mtime, total_size, file_count, dir_count, struct_sig FROM dirs
+                "SELECT id, path, mtime, total_size, file_count, dir_count, struct_sig, is_pkg, pkg_id FROM dirs
                  WHERE volume_id=?1 AND (?2='' OR path=?2 OR substr(path,1,length(?3))=?3)",
             )?;
             let mut rows = st.query(params![vol_id, root_rel, prefix])?;
@@ -285,6 +293,8 @@ impl Db {
                         fc: r.get(4)?,
                         dc: r.get(5)?,
                         sig: r.get(6)?,
+                        is_pkg: r.get::<_, i64>(7)? != 0,
+                        pkg: r.get(8)?,
                         seen: false,
                     },
                 );
@@ -293,14 +303,14 @@ impl Db {
         let mut old_files: HashMap<i64, HashMap<String, OldFile>> = HashMap::new();
         if !old_dirs.is_empty() {
             let mut st = tx.prepare(
-                "SELECT f.id, f.dir_id, f.name, f.size, f.mtime, f.inode FROM files f JOIN dirs d ON d.id=f.dir_id
+                "SELECT f.id, f.dir_id, f.name, f.size, f.mtime, f.inode, f.pkg_id FROM files f JOIN dirs d ON d.id=f.dir_id
                  WHERE d.volume_id=?1 AND (?2='' OR d.path=?2 OR substr(d.path,1,length(?3))=?3)",
             )?;
             let mut rows = st.query(params![vol_id, root_rel, prefix])?;
             while let Some(r) = rows.next()? {
                 old_files.entry(r.get(1)?).or_default().insert(
                     r.get(2)?,
-                    OldFile { id: r.get(0)?, size: r.get(3)?, mtime: r.get(4)?, inode: r.get(5)? },
+                    OldFile { id: r.get(0)?, size: r.get(3)?, mtime: r.get(4)?, inode: r.get(5)?, pkg: r.get(6)? },
                 );
             }
         }
@@ -344,14 +354,16 @@ impl Db {
         // 3. Apply the differences.
         {
             let mut ins_dir = tx.prepare(
-                "INSERT INTO dirs(id,volume_id,parent_id,path,name,depth,mtime,total_size,file_count,dir_count,struct_sig)
-                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
+                "INSERT INTO dirs(id,volume_id,parent_id,path,name,depth,mtime,total_size,file_count,dir_count,struct_sig,is_pkg,pkg_id,ext)
+                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
             )?;
             let mut up_dir = tx.prepare(
                 "UPDATE dirs SET mtime=?2, total_size=?3, file_count=?4, dir_count=?5, struct_sig=?6, content_hash=NULL WHERE id=?1",
             )?;
+            let mut pkg_dir = tx.prepare("UPDATE dirs SET is_pkg=?2, pkg_id=?3, ext=?4 WHERE id=?1")?;
+            let mut pkg_file = tx.prepare("UPDATE files SET pkg_id=?2 WHERE id=?1")?;
             let mut ins_file = tx.prepare(
-                "INSERT INTO files(id,volume_id,dir_id,name,ext,size,mtime,inode) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
+                "INSERT INTO files(id,volume_id,dir_id,name,ext,size,mtime,inode,pkg_id) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
             )?;
             let mut up_file = tx.prepare(
                 "UPDATE files SET size=?2, mtime=?3, inode=?4, partial_hash=NULL, full_hash=NULL, is_link=0 WHERE id=?1",
@@ -361,12 +373,25 @@ impl Db {
             let mut del_fts = tx.prepare("DELETE FROM names_fts WHERE rowid=?1")?;
             let root_name = if root_rel.is_empty() { vol_label.to_string() } else { tree.name.clone() };
 
+            // Package containing the scan root, if the root lies inside one.
+            let root_pkg: Option<i64> = match parent {
+                Some(p) => tx
+                    .query_row("SELECT is_pkg, pkg_id FROM dirs WHERE id=?1", [p], |r| {
+                        Ok((r.get::<_, i64>(0)?, r.get::<_, Option<i64>>(1)?))
+                    })
+                    .optional()?
+                    .and_then(|(is, pk)| pk.or(if is != 0 { Some(p) } else { None })),
+                None => None,
+            };
+
             // Existing folders whose files changed: their folder hashes are stale.
             let mut dirty: std::collections::HashSet<i64> = std::collections::HashSet::new();
-            let mut stack: Vec<(&DirNode, Option<i64>, String, usize, String)> =
-                vec![(tree, parent, root_rel.to_string(), parts.len(), root_name)];
-            while let Some((node, parent_id, path, depth, name)) = stack.pop() {
+            let mut stack: Vec<(&DirNode, Option<i64>, String, usize, String, Option<i64>)> =
+                vec![(tree, parent, root_rel.to_string(), parts.len(), root_name, root_pkg)];
+            while let Some((node, parent_id, path, depth, name, pkg)) = stack.pop() {
                 let existed = old_dirs.contains_key(&path);
+                let is_pkg = node.is_pkg && pkg.is_none();
+                let pkg_ext = if is_pkg { ext_of(&name) } else { String::new() };
                 let id = match old_dirs.get_mut(&path) {
                     Some(od) => {
                         od.seen = true;
@@ -386,6 +411,9 @@ impl Db {
                             ])?;
                             ws.dirs_changed += 1;
                         }
+                        if od.is_pkg != is_pkg || od.pkg != pkg {
+                            pkg_dir.execute(params![od.id, is_pkg, pkg, pkg_ext])?;
+                        }
                         od.id
                     }
                     None => {
@@ -402,7 +430,10 @@ impl Db {
                             node.total_size as i64,
                             node.file_count as i64,
                             node.dir_count as i64,
-                            &node.sig[..]
+                            &node.sig[..],
+                            is_pkg,
+                            pkg,
+                            pkg_ext
                         ])?;
                         ins_fts.execute(params![-id, name])?;
                         ws.dirs_added += 1;
@@ -418,6 +449,9 @@ impl Db {
                                 up_file.execute(params![o.id, f.size as i64, f.mtime, f.inode as i64])?;
                                 ws.files_changed += 1;
                             }
+                            if o.pkg != pkg {
+                                pkg_file.execute(params![o.id, pkg])?;
+                            }
                         }
                         None => {
                             let fid = next_file;
@@ -430,7 +464,8 @@ impl Db {
                                 ext_of(&f.name),
                                 f.size as i64,
                                 f.mtime,
-                                f.inode as i64
+                                f.inode as i64,
+                                pkg
                             ])?;
                             ins_fts.execute(params![fid, f.name])?;
                             ws.files_added += 1;
@@ -445,8 +480,9 @@ impl Db {
                 if existed && ws.files_added + ws.files_changed + ws.files_removed > before {
                     dirty.insert(id);
                 }
+                let child_pkg = if is_pkg { Some(id) } else { pkg };
                 for d in node.dirs.iter().rev() {
-                    stack.push((d, Some(id), join_rel(&path, &d.name), depth + 1, d.name.clone()));
+                    stack.push((d, Some(id), join_rel(&path, &d.name), depth + 1, d.name.clone(), child_pkg));
                 }
             }
 
@@ -492,16 +528,16 @@ impl Db {
                 "INSERT INTO dupe_groups(kind,hash,size,n,covered,wasted,name,ext,file_count)
                  SELECT 'file', f.full_hash, f.size, COUNT(*), SUM(d.in_dup), 0, MIN(f.name), MIN(f.ext), 1
                  FROM files f JOIN dirs d ON d.id=f.dir_id
-                 WHERE f.full_hash IS NOT NULL AND f.size>=?1 AND f.size>0 AND f.is_link=0
+                 WHERE f.full_hash IS NOT NULL AND f.size>=?1 AND f.size>0 AND f.is_link=0 AND f.pkg_id IS NULL
                  GROUP BY f.full_hash HAVING COUNT(*)>1 AND SUM(d.in_dup)<COUNT(*)",
                 [min_size.max(1) as i64],
             )?;
             self.conn.execute(
                 "INSERT INTO dupe_groups(kind,hash,size,n,covered,wasted,name,ext,file_count)
                  SELECT 'dir', d.content_hash, MAX(d.total_size), COUNT(*), SUM(COALESCE(p.in_dup,0)), 0,
-                        MIN(d.name), '', MAX(d.file_count)
+                        MIN(d.name), MAX(d.ext), MAX(d.file_count)
                  FROM dirs d LEFT JOIN dirs p ON p.id=d.parent_id
-                 WHERE d.content_hash IS NOT NULL AND d.total_size>0
+                 WHERE d.content_hash IS NOT NULL AND d.total_size>0 AND d.pkg_id IS NULL
                  GROUP BY d.content_hash HAVING COUNT(*)>1 AND SUM(COALESCE(p.in_dup,0))<COUNT(*)",
                 [],
             )?;
@@ -631,6 +667,29 @@ impl Db {
         tx.commit()?;
         Ok(())
     }
+}
+
+/// Columns added after the first release.
+fn migrate(conn: &Connection) -> Result<()> {
+    let has = |table: &str, col: &str| -> Result<bool> {
+        let n: i64 = conn.query_row(
+            &format!("SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name=?1"),
+            [col],
+            |r| r.get(0),
+        )?;
+        Ok(n > 0)
+    };
+    for (t, c, decl) in [
+        ("dirs", "is_pkg", "INTEGER NOT NULL DEFAULT 0"),
+        ("dirs", "pkg_id", "INTEGER"),
+        ("dirs", "ext", "TEXT NOT NULL DEFAULT ''"),
+        ("files", "pkg_id", "INTEGER"),
+    ] {
+        if !has(t, c)? {
+            conn.execute_batch(&format!("ALTER TABLE {t} ADD COLUMN {c} {decl}"))?;
+        }
+    }
+    Ok(())
 }
 
 /// `dir` and all its ancestors, deepest first.

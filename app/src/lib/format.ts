@@ -52,7 +52,7 @@ export const CATEGORY_COLORS: Record<string, string> = {
   Photos: "#0ea5e9",
   Audio: "#f59e0b",
   Archives: "#10b981",
-  "Disk images & installers": "#f43f5e",
+  "Apps & installers": "#f43f5e",
   Documents: "#6366f1",
   Code: "#64748b",
   Other: "#a1a1aa",
@@ -60,13 +60,13 @@ export const CATEGORY_COLORS: Record<string, string> = {
 
 const EXT_CAT: Record<string, string> = {};
 const CATS: Record<string, string[]> = {
-  Videos: ["mp4", "mov", "mkv", "avi", "wmv", "m4v", "webm", "flv", "mpg", "mpeg", "mts", "m2ts", "3gp", "vob"],
-  Photos: ["jpg", "jpeg", "png", "gif", "heic", "heif", "tif", "tiff", "bmp", "webp", "raw", "cr2", "cr3", "nef", "arw", "dng", "psd", "svg", "avif"],
-  Audio: ["mp3", "m4a", "aac", "flac", "wav", "aiff", "aif", "ogg", "opus", "wma"],
+  Videos: ["mp4", "mov", "mkv", "avi", "wmv", "m4v", "webm", "flv", "mpg", "mpeg", "mts", "m2ts", "3gp", "vob", "fcpbundle", "imovielibrary", "tvlibrary", "theater", "fcpxmld"],
+  Photos: ["jpg", "jpeg", "png", "gif", "heic", "heif", "tif", "tiff", "bmp", "webp", "raw", "cr2", "cr3", "nef", "arw", "dng", "psd", "svg", "avif", "photoslibrary", "photolibrary", "migratedphotolibrary", "aplibrary", "lrlibrary", "lrdata", "lrcat"],
+  Audio: ["mp3", "m4a", "aac", "flac", "wav", "aiff", "aif", "ogg", "opus", "wma", "logicx", "logic", "band", "musiclibrary"],
   Archives: ["zip", "rar", "7z", "tar", "gz", "tgz", "bz2", "xz", "zst"],
-  "Disk images & installers": ["dmg", "iso", "pkg", "exe", "msi", "img", "vmdk", "vdi", "appimage", "deb", "rpm", "ipsw"],
-  Documents: ["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "md", "rtf", "pages", "numbers", "key", "epub", "csv"],
-  Code: ["rs", "js", "ts", "py", "go", "java", "swift", "c", "h", "cpp", "html", "css", "json", "yml", "yaml", "toml", "sh"],
+  "Apps & installers": ["dmg", "iso", "pkg", "exe", "msi", "img", "vmdk", "vdi", "appimage", "deb", "rpm", "ipsw", "sparsebundle", "app", "mpkg", "xip"],
+  Documents: ["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "md", "rtf", "pages", "numbers", "key", "epub", "csv", "rtfd", "scriv", "graffle"],
+  Code: ["rs", "js", "ts", "py", "go", "java", "swift", "c", "h", "cpp", "html", "css", "json", "yml", "yaml", "toml", "sh", "xcodeproj", "xcworkspace", "framework", "bundle", "plugin", "kext", "vst", "vst3", "component"],
 };
 for (const [c, exts] of Object.entries(CATS)) for (const e of exts) EXT_CAT[e] = c;
 
