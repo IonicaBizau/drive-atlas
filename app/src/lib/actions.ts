@@ -1,3 +1,4 @@
+import { save } from "@tauri-apps/plugin-dialog";
 import { api, type Item, type ItemRef } from "./api";
 import { bytes, plural } from "./format";
 import { ask, refresh, toast } from "./state.svelte";
@@ -45,5 +46,17 @@ export async function trashItems(items: Item[]): Promise<boolean> {
   } catch (e) {
     toast("error", "Couldn't move to Trash", String(e));
     return false;
+  }
+}
+
+/** Ask where to save, then run `write(path)`, which returns the number of rows. */
+export async function exportCsv(defaultName: string, what: string, write: (path: string) => Promise<number>) {
+  const path = await save({ defaultPath: defaultName, filters: [{ name: "CSV", extensions: ["csv"] }] });
+  if (!path) return;
+  try {
+    const n = await write(path);
+    toast("ok", `Exported ${plural(n, what)}`, path);
+  } catch (e) {
+    toast("error", "Export failed", String(e));
   }
 }

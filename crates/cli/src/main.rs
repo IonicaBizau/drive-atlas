@@ -65,6 +65,9 @@ enum Cmd {
         no_hash: bool,
         #[arg(long)]
         json: bool,
+        /// Write every duplicate set as CSV to stdout
+        #[arg(long)]
+        csv: bool,
     },
     /// Search file and folder names across all indexed drives
     Search {
@@ -75,6 +78,9 @@ enum Cmd {
         limit: i64,
         #[arg(long)]
         json: bool,
+        /// Write results as CSV to stdout
+        #[arg(long)]
+        csv: bool,
     },
     /// List known drives
     Volumes {
@@ -196,7 +202,7 @@ fn main() -> Result<()> {
                 c.files_removed
             );
         }
-        Cmd::Dupes { folders, files, limit, no_hash, json } => {
+        Cmd::Dupes { folders, files, limit, no_hash, json, csv } => {
             let mut db = Db::open(&db_path)?;
             if !no_hash {
                 let r = dupes::run(&mut db, &settings, &printer, &cancel)?;
@@ -209,6 +215,11 @@ fn main() -> Result<()> {
                 );
             }
             let kind = if folders { Some("dir".into()) } else if files { Some("file".into()) } else { None };
+            if csv {
+                let mut out = std::io::stdout().lock();
+                atlas_core::export::dupes_csv(&db, &GroupQuery { kind, ..Default::default() }, &mut out)?;
+                return Ok(());
+            }
             let groups = stats::groups(&db, &GroupQuery { kind, limit, ..Default::default() })?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&groups)?);
@@ -233,7 +244,7 @@ fn main() -> Result<()> {
                 }
             }
         }
-        Cmd::Search { query, offline, limit, json } => {
+        Cmd::Search { query, offline, limit, json, csv } => {
             let db = Db::open(&db_path)?;
             let q = SearchQuery {
                 q: query.join(" "),
@@ -241,6 +252,10 @@ fn main() -> Result<()> {
                 limit,
                 ..Default::default()
             };
+            if csv {
+                atlas_core::export::search_csv(&db, &q, &mut std::io::stdout().lock())?;
+                return Ok(());
+            }
             let r = search::search(&db, &q)?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&r)?);

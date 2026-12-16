@@ -365,3 +365,20 @@ fn packages_behave_like_single_files() {
     assert_eq!(out.trashed.len(), 0);
     assert!(out.failed[0].1.contains("package"));
 }
+
+#[test]
+fn rescans_keep_folder_volumes() {
+    let fx = fixture();
+    write(&fx.root.join("a/x.txt"), b"x");
+    index(&fx, "My Folder Drive");
+    // A plain rescan (no override), as the app does when a drive is reconnected.
+    let db = Db::open(&fx.db).unwrap();
+    let roots = db.rescan_paths(None).unwrap();
+    drop(db);
+    let req = ScanRequest { roots, find_dupes: Some(false), volume_override: None };
+    scan::run(&fx.db, &fx.settings, &req, &|_| {}, &AtomicBool::new(false)).unwrap();
+    let db = Db::open(&fx.db).unwrap();
+    let vols = db.volumes().unwrap();
+    assert_eq!(vols.len(), 1, "{vols:?}");
+    assert_eq!(vols[0].label, "My Folder Drive");
+}

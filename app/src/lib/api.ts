@@ -195,6 +195,7 @@ export interface Settings {
   find_dupes_after_scan: boolean;
   verify_before_trash: boolean;
   packages: string[];
+  auto_rescan: boolean;
 }
 
 export type Progress =
@@ -244,6 +245,8 @@ export const api = {
   onlineStatus: () => invoke<{ id: number; label: string; online: boolean }[]>("online_status"),
   mountedVolumes: () => invoke<MountedVolume[]>("mounted_volumes"),
   groups: (q: GroupQuery) => invoke<Group[]>("groups", { q }),
+  exportDupes: (q: GroupQuery, path: string) => invoke<number>("export_dupes", { q, path }),
+  exportSearch: (q: SearchQuery, path: string) => invoke<number>("export_search", { q, path }),
   similarFolders: (min: number) => invoke<SimilarPair[]>("similar_folders", { min }),
   search: (q: SearchQuery) => invoke<SearchResult>("search", { q }),
   listDir: (dirId: number | null, volumeId: number | null) =>

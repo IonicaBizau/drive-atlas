@@ -3,6 +3,7 @@
   import { api, type Item, type MountedVolume, type Overview } from "../lib/api";
   import { ago, bytes, bytesParts, CATEGORY_COLORS, count, plural } from "../lib/format";
   import { browseTo, go, toast, ui } from "../lib/state.svelte";
+  import { runJob } from "../lib/state.svelte";
   import Donut from "../components/Donut.svelte";
   import GroupCard from "../components/GroupCard.svelte";
   import Icon from "../components/Icon.svelte";
@@ -30,8 +31,7 @@
 
   async function scan(roots: string[]) {
     try {
-      await api.startScan(roots);
-      ui.job = { kind: "scan", progress: null, started: Date.now() };
+      await runJob("scan", () => api.startScan(roots));
     } catch (e) {
       toast("error", "Can't start", String(e));
     }
@@ -39,8 +39,7 @@
 
   async function rescanAll() {
     try {
-      await api.startRescan(null);
-      ui.job = { kind: "scan", progress: null, started: Date.now() };
+      await runJob("scan", () => api.startRescan(null));
     } catch (e) {
       toast("error", "Can't start", String(e));
     }
@@ -48,8 +47,7 @@
 
   async function findDupes() {
     try {
-      await api.startDupes();
-      ui.job = { kind: "dupes", progress: null, started: Date.now() };
+      await runJob("dupes", () => api.startDupes());
     } catch (e) {
       toast("error", "Can't start", String(e));
     }

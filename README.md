@@ -47,6 +47,9 @@ without the drives being connected.
   re-verifies each item against the index right before touching it.
 - **Configurable exclusions** — `node_modules`, `.git`, `target` (next to `Cargo.toml`), virtualenvs,
   caches and OS metadata folders are skipped by default; toggle them or add your own globs.
+- **Stays up to date** — when a drive you've indexed is plugged in, DriveAtlas notices and refreshes
+  what you indexed on it (only changes are written; switchable in Settings).
+- **CSV export** of duplicate sets and search results (also `atlas dupes --csv`, `atlas search … --csv`).
 - **Light & dark** themes, keyboard shortcuts (`⌘K` search, `⌘1`–`⌘6` screens, `⌘,` settings).
 
 | Duplicates | Search (with an offline drive) |

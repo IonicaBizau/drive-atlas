@@ -152,6 +152,24 @@ async fn similar_folders(app: AppHandle, min: f64) -> Res<Vec<stats::SimilarPair
 }
 
 #[tauri::command]
+async fn export_dupes(app: AppHandle, q: GroupQuery, path: String) -> Res<usize> {
+    read(&app, move |db, _| {
+        let mut f = std::io::BufWriter::new(std::fs::File::create(&path)?);
+        atlas_core::export::dupes_csv(db, &q, &mut f)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn export_search(app: AppHandle, q: SearchQuery, path: String) -> Res<usize> {
+    read(&app, move |db, _| {
+        let mut f = std::io::BufWriter::new(std::fs::File::create(&path)?);
+        atlas_core::export::search_csv(db, &q, &mut f)
+    })
+    .await
+}
+
+#[tauri::command]
 async fn search(app: AppHandle, q: SearchQuery) -> Res<search::SearchResult> {
     read(&app, move |db, _| search::search(db, &q)).await
 }
@@ -352,6 +370,8 @@ fn main() {
             groups,
             similar_folders,
             search,
+            export_dupes,
+            export_search,
             list_dir,
             treemap,
             file_list,

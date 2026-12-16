@@ -3,6 +3,7 @@
   import { api, type MountedVolume, type VolumeStat } from "../lib/api";
   import { ago, bytes, count } from "../lib/format";
   import { ask, browseTo, refresh, toast, ui } from "../lib/state.svelte";
+  import { runJob } from "../lib/state.svelte";
   import Icon from "../components/Icon.svelte";
 
   let mounted = $state<MountedVolume[]>([]);
@@ -20,8 +21,7 @@
   async function scan(roots: string[]) {
     if (!roots.length) return;
     try {
-      await api.startScan(roots);
-      ui.job = { kind: "scan", progress: null, started: Date.now() };
+      await runJob("scan", () => api.startScan(roots));
       picked = {};
     } catch (e) {
       toast("error", "Can't start scan", String(e));
@@ -30,8 +30,7 @@
 
   async function rescan(ids: number[]) {
     try {
-      await api.startRescan(ids);
-      ui.job = { kind: "scan", progress: null, started: Date.now() };
+      await runJob("scan", () => api.startRescan(ids));
     } catch (e) {
       toast("error", "Can't start scan", String(e));
     }

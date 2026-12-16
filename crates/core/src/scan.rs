@@ -57,13 +57,27 @@ pub fn run(
     let excl = Excluder::new(&settings.excludes)?;
     let pkgs = walk::packages(&settings.packages);
 
+    // Folder-based volumes ("--as-volume") already in the index: a root inside
+    // one of them belongs to it, not to the physical disk underneath.
+    let folder_vols: Vec<VolumeInfo> = Db::open(db_path)?
+        .volumes()?
+        .into_iter()
+        .filter(|v| v.key.starts_with("path:"))
+        .map(|v| VolumeInfo::for_folder(Path::new(&v.mount_point), &v.label))
+        .collect();
+
     // Resolve roots → volumes, dropping roots nested inside other roots.
     let mut jobs: BTreeMap<String, Job> = BTreeMap::new();
     for r in &req.roots {
         let canon = std::fs::canonicalize(r)?;
-        let (vol, rel) = match &req.volume_override {
-            Some(v) => (v.clone(), volumes::rel_within(&v.mount_point, &canon)),
-            None => volumes::locate(&canon)?,
+        let known = folder_vols
+            .iter()
+            .filter(|v| canon.starts_with(&v.mount_point))
+            .max_by_key(|v| v.mount_point.as_os_str().len());
+        let (vol, rel) = match (&req.volume_override, known) {
+            (Some(v), _) => (v.clone(), volumes::rel_within(&v.mount_point, &canon)),
+            (None, Some(v)) => (v.clone(), volumes::rel_within(&v.mount_point, &canon)),
+            (None, None) => volumes::locate(&canon)?,
         };
         jobs.entry(vol.key.clone())
             .or_insert_with(|| Job { vol, roots: Vec::new() })

@@ -167,6 +167,13 @@
       </div>
       <label class="opt">
         <div>
+          <div class="ot">Update the index when a known drive is connected</div>
+          <div class="faint small">Rescans what you indexed on it before. Only changes are written.</div>
+        </div>
+        <input type="checkbox" bind:checked={s.auto_rescan} onchange={save} />
+      </label>
+      <label class="opt">
+        <div>
           <div class="ot">Check for duplicates after every scan</div>
           <div class="faint small">Only new or changed files are read; everything else uses cached hashes.</div>
         </div>

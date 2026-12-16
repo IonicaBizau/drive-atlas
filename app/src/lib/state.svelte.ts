@@ -68,3 +68,24 @@ export function applyTheme(t: Theme, persist = true) {
 export function currentTheme(): Theme {
   return (localStorage.getItem("theme") as Theme) || "system";
 }
+
+/**
+ * Start a background job. The job is marked as running *before* it starts, so a
+ * job that finishes instantly (its "done" event racing the start call) can't
+ * leave a stuck progress bar.
+ */
+export async function runJob(kind: string, start: () => Promise<unknown>): Promise<boolean> {
+  if (ui.job) {
+    toast("info", "Already busy", "Wait for the current scan to finish, or stop it.");
+    return false;
+  }
+  ui.job = { kind, progress: null, started: Date.now() };
+  try {
+    await start();
+    return true;
+  } catch (e) {
+    ui.job = null;
+    toast("error", "Can't start", String(e));
+    return false;
+  }
+}

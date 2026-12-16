@@ -32,6 +32,8 @@ pub struct Settings {
     /// photo libraries, app bundles… Their contents are indexed but never
     /// reported or removed individually.
     pub packages: Vec<String>,
+    /// Re-index a known drive automatically when it is connected (app only).
+    pub auto_rescan: bool,
 }
 
 pub fn default_packages() -> Vec<String> {
@@ -100,6 +102,7 @@ impl Default for Settings {
             find_dupes_after_scan: true,
             verify_before_trash: true,
             packages: default_packages(),
+            auto_rescan: true,
         }
     }
 }

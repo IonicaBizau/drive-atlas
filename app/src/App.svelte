@@ -3,7 +3,7 @@
   import { listen } from "@tauri-apps/api/event";
   import { api, type JobDone, type Progress } from "./lib/api";
   import { bytes, count, duration, plural } from "./lib/format";
-  import { applyTheme, go, refresh, toast, ui, type Theme, type View } from "./lib/state.svelte";
+  import { applyTheme, go, refresh, runJob, toast, ui, type Theme, type View } from "./lib/state.svelte";
   import Icon from "./components/Icon.svelte";
   import JobBar from "./components/JobBar.svelte";
   import Overlays from "./components/Overlays.svelte";
@@ -38,7 +38,7 @@
       if (s.theme) applyTheme(s.theme as Theme, false);
       if (s.query) ui.searchQuery = s.query;
       if (s.scan)
-        api.startScan([s.scan]).then(() => (ui.job = { kind: "scan", progress: null, started: Date.now() }));
+        runJob("scan", () => api.startScan([s.scan!]));
       if (s.view === "browse" && s.query) {
         api.summary().then((o) => {
           const v = o.volumes.find((v) => v.label === s.query);
@@ -96,11 +96,21 @@
         const vols = await api.onlineStatus();
         const now = new Map(vols.map((v) => [v.id, v.online]));
         if (known) {
+          const plugged: number[] = [];
           for (const v of vols) {
             const was = known.get(v.id);
+            if (was === false && v.online) plugged.push(v.id);
             if (was !== undefined && was !== v.online)
               toast(v.online ? "ok" : "info", v.online ? `${v.label} connected` : `${v.label} disconnected`,
                 v.online ? "Its files can be opened and cleaned up again." : "It stays searchable from the index.");
+          }
+          if (plugged.length && !ui.job) {
+            const st = await api.getSettings();
+            if (st.auto_rescan) {
+              try {
+                await runJob("scan", () => api.startRescan(plugged));
+              } catch {}
+            }
           }
           if ([...now].some(([id, on]) => known!.get(id) !== on)) refresh();
         }

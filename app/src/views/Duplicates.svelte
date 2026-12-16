@@ -3,7 +3,8 @@
   import { api, CATEGORIES, type Group, type Item, type Summary } from "../lib/api";
   import { bytes, count, debounce, plural } from "../lib/format";
   import { toast, ui } from "../lib/state.svelte";
-  import { trashItems } from "../lib/actions";
+  import { runJob } from "../lib/state.svelte";
+  import { exportCsv, trashItems } from "../lib/actions";
   import GroupCard from "../components/GroupCard.svelte";
   import SimilarCard from "../components/SimilarCard.svelte";
   import type { SimilarPair } from "../lib/api";
@@ -116,8 +117,7 @@
 
   async function findDupes() {
     try {
-      await api.startDupes();
-      ui.job = { kind: "dupes", progress: null, started: Date.now() };
+      await runJob("dupes", () => api.startDupes());
     } catch (e) {
       toast("error", "Can't start", String(e));
     }
@@ -135,6 +135,9 @@
       </div>
     </div>
     <div class="spacer"></div>
+    <button class="btn" title="Export every duplicate set as CSV" onclick={() => exportCsv("duplicates.csv", "duplicate set", (p) => api.exportDupes(query(), p))}>
+      <Icon name="export" size={16} /> Export CSV
+    </button>
     <button class="btn" disabled={!!ui.job} onclick={findDupes}><Icon name="refresh" size={16} /> Check again</button>
   </div>
 

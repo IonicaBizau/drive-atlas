@@ -3,6 +3,7 @@
   import { count, debounce } from "../lib/format";
   import { toast, ui } from "../lib/state.svelte";
   import ItemRow from "../components/ItemRow.svelte";
+  import { exportCsv } from "../lib/actions";
   import Icon from "../components/Icon.svelte";
 
   let vols = $state<VolumeStat[]>([]);
@@ -26,6 +27,17 @@
   const files = $derived([...(res?.dirs ?? []).filter((d) => d.is_pkg), ...(res?.files ?? [])]);
 
   const hasFilter = $derived(volumeId !== null || online !== null || category !== null || onlyDupes || minSize !== null);
+
+  const lastQuery = () => ({
+    q: ui.searchQuery.trim(),
+    volume_ids: volumeId === null ? [] : [volumeId],
+    online,
+    category,
+    only_dupes: onlyDupes,
+    min_size: minSize,
+    sort,
+    limit: 100000,
+  });
 
   let seq = 0;
   async function run() {
@@ -107,6 +119,11 @@
     </select>
     <label class="chk"><input type="checkbox" bind:checked={onlyDupes} /> Only duplicates</label>
     <div class="spacer"></div>
+    {#if res && (res.dirs.length || res.files.length)}
+      <button class="btn" title="Export all matches as CSV" onclick={() => exportCsv("search.csv", "item", (p) => api.exportSearch(lastQuery(), p))}>
+        <Icon name="export" size={15} /> CSV
+      </button>
+    {/if}
     <select bind:value={sort}>
       <option value="relevance">Best match</option>
       <option value="size">Largest</option>
