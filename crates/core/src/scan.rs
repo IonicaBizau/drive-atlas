@@ -155,7 +155,11 @@ pub fn run(
                                     volume: job.vol.label.clone(),
                                     files: tree.file_count,
                                 });
-                                let r = db.lock().unwrap().write_tree(vol_id, &job.vol.label, rel, &tree);
+                                let r = {
+                                    let mut d = db.lock().unwrap();
+                                    d.write_tree(vol_id, &job.vol.label, rel, &tree)
+                                        .and_then(|w| d.add_root(vol_id, rel).map(|_| w))
+                                };
                                 match r {
                                     Ok(w) => {
                                         let mut c = changes.lock().unwrap();

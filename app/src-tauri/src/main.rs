@@ -307,6 +307,18 @@ fn start_scan(app: AppHandle, roots: Vec<String>, find_dupes: Option<bool>) -> R
     })
 }
 
+/// Rescan what was indexed before on connected drives (all of them when `volume_ids` is None).
+#[tauri::command]
+fn start_rescan(app: AppHandle, volume_ids: Option<Vec<i64>>) -> Res<()> {
+    start_job(app, "scan", move |st, progress, cancel| {
+        let settings = st.settings.lock().unwrap().clone();
+        let roots = Db::open(&st.db_path)?.rescan_paths(volume_ids.as_deref())?;
+        anyhow::ensure!(!roots.is_empty(), "None of these drives is connected");
+        let req = ScanRequest { roots, find_dupes: None, volume_override: None };
+        Ok(serde_json::to_value(scan::run(&st.db_path, &settings, &req, progress, cancel)?)?)
+    })
+}
+
 #[tauri::command]
 fn start_dupes(app: AppHandle) -> Res<()> {
     start_job(app, "dupes", move |st, progress, cancel| {
@@ -357,6 +369,7 @@ fn main() {
             cancel_job,
             start_scan,
             start_dupes,
+            start_rescan,
         ])
         .run(tauri::generate_context!())
         .expect("error while running DriveAtlas");

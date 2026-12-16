@@ -44,6 +44,12 @@ enum Cmd {
         #[arg(long)]
         as_volume: Option<String>,
     },
+    /// Re-index everything indexed before on connected drives
+    Rescan {
+        /// Also find duplicates afterwards
+        #[arg(long)]
+        dupes: bool,
+    },
     /// Find duplicate files and folders in the index
     Dupes {
         /// Only list folders
@@ -173,6 +179,22 @@ fn main() -> Result<()> {
                     d.elapsed_ms as f64 / 1000.0
                 );
             }
+        }
+        Cmd::Rescan { dupes } => {
+            let roots = Db::open(&db_path)?.rescan_paths(None)?;
+            anyhow::ensure!(!roots.is_empty(), "no indexed drive is connected");
+            let req = ScanRequest { roots, find_dupes: Some(dupes), volume_override: None };
+            let r = scan::run(&db_path, &settings, &req, &printer, &cancel)?;
+            eprintln!();
+            let c = &r.changes;
+            println!(
+                "Rescanned {} files in {:.2}s: +{} ~{} -{} files",
+                r.files,
+                r.total_ms as f64 / 1000.0,
+                c.files_added,
+                c.files_changed,
+                c.files_removed
+            );
         }
         Cmd::Dupes { folders, files, limit, no_hash, json } => {
             let mut db = Db::open(&db_path)?;

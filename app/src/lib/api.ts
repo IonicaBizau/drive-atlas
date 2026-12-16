@@ -262,4 +262,5 @@ export const api = {
   startScan: (roots: string[], findDupes?: boolean) =>
     invoke<void>("start_scan", { roots, findDupes: findDupes ?? null }),
   startDupes: () => invoke<void>("start_dupes"),
+  startRescan: (volumeIds: number[] | null) => invoke<void>("start_rescan", { volumeIds }),
 };

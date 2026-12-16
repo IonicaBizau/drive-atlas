@@ -79,6 +79,7 @@ CREATE TABLE IF NOT EXISTS dupe_groups(
 );
 CREATE INDEX IF NOT EXISTS dupe_groups_wasted ON dupe_groups(kind, wasted);
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS roots(volume_id INTEGER NOT NULL, path TEXT NOT NULL, PRIMARY KEY(volume_id, path));
 "#;
 
 #[derive(Serialize, Clone, Debug)]
@@ -224,6 +225,7 @@ impl Db {
         tx.execute("DELETE FROM files WHERE volume_id=?1", [id])?;
         tx.execute("DELETE FROM dirs WHERE volume_id=?1", [id])?;
         tx.execute("DELETE FROM volumes WHERE id=?1", [id])?;
+        tx.execute("DELETE FROM roots WHERE volume_id=?1", [id])?;
         tx.commit()?;
         self.refresh_groups(min_dupe_size)?;
         Ok(())
@@ -522,6 +524,60 @@ impl Db {
                 Err(e)
             }
         }
+    }
+
+    /// Remember that `rel` was indexed on `vol` (folding nested roots together).
+    pub fn add_root(&self, vol: i64, rel: &str) -> Result<()> {
+        let covered: bool = self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM roots WHERE volume_id=?1 AND (path='' OR path=?2 OR substr(?2,1,length(path)+1)=path||'/'))",
+            params![vol, rel],
+            |r| r.get(0),
+        )?;
+        if covered {
+            return Ok(());
+        }
+        self.conn.execute(
+            "DELETE FROM roots WHERE volume_id=?1 AND (?2='' OR substr(path,1,length(?2)+1)=?2||'/')",
+            params![vol, rel],
+        )?;
+        self.conn.execute("INSERT INTO roots(volume_id,path) VALUES(?1,?2)", params![vol, rel])?;
+        Ok(())
+    }
+
+    /// Folders that were indexed on a volume (what "rescan" should walk again).
+    pub fn roots(&self, vol: i64) -> Result<Vec<String>> {
+        let mut v: Vec<String> = self
+            .conn
+            .prepare("SELECT path FROM roots WHERE volume_id=?1 ORDER BY path")?
+            .query_map([vol], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        if v.is_empty() {
+            // Indexes from before roots were recorded: real folders under placeholders.
+            v = self
+                .conn
+                .prepare(
+                    "SELECT d.path FROM dirs d LEFT JOIN dirs p ON p.id=d.parent_id
+                     WHERE d.volume_id=?1 AND d.mtime<>0 AND (p.id IS NULL OR p.mtime=0) ORDER BY d.path",
+                )?
+                .query_map([vol], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+        }
+        Ok(v)
+    }
+
+    /// Absolute paths to rescan for connected volumes (all connected when `ids` is None).
+    pub fn rescan_paths(&self, ids: Option<&[i64]>) -> Result<Vec<PathBuf>> {
+        let mounts = self.online_mounts()?;
+        let mut out = Vec::new();
+        for (vol, mount) in mounts {
+            if ids.map_or(true, |ids| ids.contains(&vol)) {
+                for r in self.roots(vol)? {
+                    out.push(crate::util::abs_path(&mount, &r));
+                }
+            }
+        }
+        out.sort();
+        Ok(out)
     }
 
     pub fn get_meta(&self, key: &str) -> Result<Option<String>> {

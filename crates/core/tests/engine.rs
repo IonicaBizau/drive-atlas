@@ -303,3 +303,27 @@ fn edited_file_invalidates_folder_duplicate_without_recheck() {
     let g = stats::groups(&db, &GroupQuery { kind: Some("dir".into()), ..Default::default() }).unwrap();
     assert!(g.is_empty(), "stale folder duplicate: {g:?}");
 }
+
+#[test]
+fn rescan_uses_indexed_roots_only() {
+    let fx = fixture();
+    write(&fx.root.join("Pictures/a.jpg"), b"a");
+    write(&fx.root.join("Pictures/2020/b.jpg"), b"b");
+    write(&fx.root.join("Music/c.mp3"), b"c");
+    write(&fx.root.join("Other/d.txt"), b"d");
+    let vol = VolumeInfo::for_folder(&fx.root, "T");
+    let run = |roots: Vec<PathBuf>| {
+        let req = ScanRequest { roots, find_dupes: Some(false), volume_override: Some(vol.clone()) };
+        scan::run(&fx.db, &fx.settings, &req, &|_| {}, &AtomicBool::new(false)).unwrap()
+    };
+    run(vec![fx.root.join("Pictures/2020")]);
+    run(vec![fx.root.join("Music")]);
+    run(vec![fx.root.join("Pictures")]); // folds Pictures/2020 into Pictures
+    let db = Db::open(&fx.db).unwrap();
+    let id = db.volumes().unwrap()[0].id;
+    assert_eq!(db.roots(id).unwrap(), vec!["Music".to_string(), "Pictures".to_string()]);
+    let paths = db.rescan_paths(None).unwrap();
+    assert_eq!(paths, vec![fx.root.join("Music"), fx.root.join("Pictures")]);
+    let r = run(paths);
+    assert_eq!(r.files, 3); // Other/ is never walked
+}

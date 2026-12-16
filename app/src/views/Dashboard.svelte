@@ -37,6 +37,15 @@
     }
   }
 
+  async function rescanAll() {
+    try {
+      await api.startRescan(null);
+      ui.job = { kind: "scan", progress: null, started: Date.now() };
+    } catch (e) {
+      toast("error", "Can't start", String(e));
+    }
+  }
+
   async function findDupes() {
     try {
       await api.startDupes();
@@ -71,7 +80,7 @@
     <div class="spacer"></div>
     {#if o?.volumes.length}
       <button class="btn" disabled={!!ui.job} onclick={findDupes}><Icon name="copy" size={16} /> Find duplicates</button>
-      <button class="btn primary" disabled={!!ui.job} onclick={() => scan(o!.volumes.filter((v) => v.online).map((v) => v.mount_point))}>
+      <button class="btn primary" disabled={!!ui.job} onclick={rescanAll}>
         <Icon name="refresh" size={16} /> Rescan connected
       </button>
     {/if}

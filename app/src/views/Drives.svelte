@@ -28,6 +28,15 @@
     }
   }
 
+  async function rescan(ids: number[]) {
+    try {
+      await api.startRescan(ids);
+      ui.job = { kind: "scan", progress: null, started: Date.now() };
+    } catch (e) {
+      toast("error", "Can't start scan", String(e));
+    }
+  }
+
   async function addFolder() {
     const dir = await open({ directory: true, multiple: true, title: "Choose folders to index" });
     if (!dir) return;
@@ -87,7 +96,8 @@
           </div>
         </div>
         <div class="dact">
-          <button class="btn sm {iv ? '' : 'primary'}" disabled={!!ui.job} onclick={() => scan([m.mount_point])}>
+          {#if iv}<button class="btn sm ghost" disabled={!!ui.job} title="Index the whole drive" onclick={() => scan([m.mount_point])}>Whole drive</button>{/if}
+          <button class="btn sm {iv ? '' : 'primary'}" disabled={!!ui.job} onclick={() => (iv ? rescan([iv.id]) : scan([m.mount_point]))}>
             <Icon name={iv ? "refresh" : "zap"} size={14} />{iv ? "Rescan" : "Index"}
           </button>
           {#if iv}<button class="btn sm ghost" onclick={() => browseTo(null, iv.id)}>Browse</button>{/if}
@@ -118,7 +128,7 @@
           <div class="ist muted">{ago(v.last_scan)}</div>
           <div class="iact">
             <button class="btn sm ghost" onclick={() => browseTo(null, v.id)}><Icon name="folderOpen" size={14} /> Browse</button>
-            <button class="btn sm ghost" disabled={!v.online || !!ui.job} onclick={() => scan([v.mount_point])}><Icon name="refresh" size={14} /> Rescan</button>
+            <button class="btn sm ghost" disabled={!v.online || !!ui.job} onclick={() => rescan([v.id])}><Icon name="refresh" size={14} /> Rescan</button>
             <button class="icon-btn danger" title="Forget this drive" onclick={() => forget(v)}><Icon name="trash" size={15} /></button>
           </div>
         </div>
@@ -146,6 +156,7 @@
   .dcard {
     position: relative;
     display: flex;
+    flex-wrap: wrap;
     gap: 14px;
     padding: 16px;
     transition: border-color 0.15s, box-shadow 0.15s;
@@ -179,11 +190,12 @@
     font-size: 15px;
   }
   .dact {
-    position: absolute;
-    bottom: 14px;
-    right: 14px;
+    flex-basis: 100%;
     display: flex;
+    justify-content: flex-end;
     gap: 4px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
   }
   .list {
     padding: 6px;
