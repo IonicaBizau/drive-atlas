@@ -8,6 +8,13 @@
   let vols = $state<VolumeStat[]>([]);
   let listing = $state<DirListing | null>(null);
   let filter = $state("");
+  let sortBy = $state<"size" | "name" | "date">("size");
+  const cmp = (a: { size: number; name: string; mtime: number }, b: { size: number; name: string; mtime: number }) =>
+    sortBy === "name"
+      ? a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" })
+      : sortBy === "date"
+        ? b.mtime - a.mtime
+        : b.size - a.size;
 
   $effect(() => {
     ui.version;
@@ -37,8 +44,8 @@
 
   const vol = $derived(listing ? vols.find((v) => v.id === listing!.dir.volume_id) : null);
   const f = $derived(filter.toLowerCase());
-  const dirs = $derived((listing?.dirs ?? []).filter((d) => !f || d.name.toLowerCase().includes(f)));
-  const files = $derived((listing?.files ?? []).filter((d) => !f || d.name.toLowerCase().includes(f)));
+  const dirs = $derived((listing?.dirs ?? []).filter((d) => !f || d.name.toLowerCase().includes(f)).sort(cmp));
+  const files = $derived((listing?.files ?? []).filter((d) => !f || d.name.toLowerCase().includes(f)).sort(cmp));
   const maxSize = $derived(Math.max(1, ...dirs.map((d) => d.size), ...files.map((d) => d.size)));
 </script>
 
@@ -76,6 +83,11 @@
       {#if vol && !vol.online}
         <span class="badge off" title="You can browse and search it; connect it to open or remove files"><Icon name="unplug" size={13} /> Offline — read-only</span>
       {/if}
+      <div class="seg">
+        <button class:on={sortBy === "size"} onclick={() => (sortBy = "size")}>Size</button>
+        <button class:on={sortBy === "name"} onclick={() => (sortBy = "name")}>Name</button>
+        <button class:on={sortBy === "date"} onclick={() => (sortBy = "date")}>Date</button>
+      </div>
       <input type="search" placeholder="Filter this folder…" bind:value={filter} style="width:200px" />
     </div>
 

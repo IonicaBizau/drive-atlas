@@ -197,7 +197,17 @@ pub fn search(db: &Db, q: &SearchQuery) -> Result<SearchResult> {
     let t0 = std::time::Instant::now();
     let ctx = Ctx::new(db)?;
     let mut out = SearchResult::default();
-    let tokens: Vec<&str> = q.q.split_whitespace().collect();
+    let all_tokens: Vec<&str> = q.q.split_whitespace().collect();
+    // Tokens with a "/" match folder paths ("Photos/2019", "Backups/Logic").
+    let path_tokens: Vec<&str> = all_tokens
+        .iter()
+        .map(|t| t.trim_matches('/'))
+        .filter(|t| !t.is_empty())
+        .zip(all_tokens.iter())
+        .filter(|(_, orig)| orig.contains('/'))
+        .map(|(t, _)| t)
+        .collect();
+    let tokens: Vec<&str> = all_tokens.iter().copied().filter(|t| !t.contains('/')).collect();
     let fts_terms: Vec<String> = tokens
         .iter()
         .filter(|t| t.chars().count() >= 3)
@@ -225,6 +235,14 @@ pub fn search(db: &Db, q: &SearchQuery) -> Result<SearchResult> {
         for s in &short {
             wh.push(format!("{alias}.name LIKE ? ESCAPE '\\'"));
             args.push(Value::Text(like_escape(s)));
+        }
+        for p in &path_tokens {
+            if kind == "file" {
+                wh.push("(d.path || '/' || f.name) LIKE ? ESCAPE '\\'".into());
+            } else {
+                wh.push("d.path LIKE ? ESCAPE '\\'".into());
+            }
+            args.push(Value::Text(like_escape(p)));
         }
         if !q.volume_ids.is_empty() {
             let ids: Vec<String> = q.volume_ids.iter().map(|i| i.to_string()).collect();

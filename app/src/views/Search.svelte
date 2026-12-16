@@ -168,7 +168,8 @@
       <div class="hic"><Icon name="search" size={30} /></div>
       <h2>Find anything, on any drive</h2>
       <p class="muted">
-        Type part of a name — <span class="kbd">vacation 2019</span>, <span class="kbd">.psd</span>, <span class="kbd">invoice</span>.
+        Type part of a name — <span class="kbd">vacation 2019</span>, <span class="kbd">.psd</span>, <span class="kbd">invoice</span> —
+        or of a folder path with a slash: <span class="kbd">Photos/2019</span>.
         Results include drives that aren't plugged in, so you know exactly which disk to grab.
       </p>
     </div>

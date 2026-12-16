@@ -194,6 +194,11 @@ fn search_works_when_drive_is_offline() {
     assert_eq!(s.dirs.len() + s.files.len(), 2);
     let s = search::search(&db, &SearchQuery { q: "2019".into(), online: Some(true), ..Default::default() }).unwrap();
     assert_eq!(s.dirs.len() + s.files.len(), 0);
+    // Path search.
+    let s = search::search(&db, &SearchQuery { q: "trips/vacation".into(), ..Default::default() }).unwrap();
+    assert_eq!((s.dirs.len(), s.files.len()), (1, 1));
+    let s = search::search(&db, &SearchQuery { q: "vacation/ img".into(), ..Default::default() }).unwrap();
+    assert_eq!((s.dirs.len(), s.files.len()), (0, 1));
     // Browse works offline too.
     let vol = db.volumes().unwrap()[0].id;
     let l = search::list_dir(&db, None, Some(vol), 100).unwrap();
