@@ -42,10 +42,54 @@ pub fn partial(path: &Path, size: u64) -> io::Result<(Vec<u8>, Option<Vec<u8>>)>
 pub fn full(path: &Path, size: u64, parallel: bool) -> io::Result<Vec<u8>> {
     let mut h = blake3::Hasher::new();
     if parallel && size >= HUGE {
-        h.update_mmap_rayon(path)?;
+        pipelined(path, &mut h)?;
+    } else if size >= 1 << 20 {
+        // Sequential page faults with kernel read-ahead: a bit faster than read().
+        h.update_mmap(path)?;
     } else {
         let f = File::open(path)?;
         h.update_reader(BufReader::with_capacity(1 << 20, f))?;
     }
     Ok(h.finalize().as_bytes().to_vec())
+}
+
+/// Big files: one thread reads large chunks strictly sequentially (what SSDs and
+/// HDDs like best) while the previous chunk is hashed on all cores.
+fn pipelined(path: &Path, h: &mut blake3::Hasher) -> io::Result<()> {
+    const CHUNK: usize = 8 << 20;
+    let mut f = File::open(path)?;
+    let (tx, rx) = std::sync::mpsc::sync_channel::<io::Result<Vec<u8>>>(2);
+    let (back_tx, back_rx) = std::sync::mpsc::channel::<Vec<u8>>();
+    std::thread::scope(|s| {
+        s.spawn(move || loop {
+            let mut buf = back_rx.try_recv().unwrap_or_else(|_| vec![0u8; CHUNK]);
+            buf.resize(CHUNK, 0);
+            let mut n = 0;
+            while n < CHUNK {
+                match f.read(&mut buf[n..]) {
+                    Ok(0) => break,
+                    Ok(k) => n += k,
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                    Err(e) => {
+                        let _ = tx.send(Err(e));
+                        return;
+                    }
+                }
+            }
+            buf.truncate(n);
+            let done = n < CHUNK;
+            if tx.send(Ok(buf)).is_err() || done {
+                return;
+            }
+        });
+        for chunk in rx {
+            let chunk = chunk?;
+            if chunk.is_empty() {
+                break;
+            }
+            h.update_rayon(&chunk);
+            let _ = back_tx.send(chunk);
+        }
+        Ok(())
+    })
 }
