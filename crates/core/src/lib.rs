@@ -5,6 +5,7 @@ pub mod actions;
 pub mod dupes;
 pub mod exclude;
 pub mod index;
+pub mod listdir;
 pub mod progress;
 pub mod scan;
 pub mod search;

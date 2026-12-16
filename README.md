@@ -81,8 +81,10 @@ Measured on an Apple Silicon MacBook (internal SSD), home folder with **446,000 
 
 How it stays fast:
 
-- **Walk**: `read_dir` + `lstat` per entry on a work-stealing pool; excluded folders are pruned before
-  they're entered; never crosses into other mounted volumes.
+- **Walk**: a work-stealing pool per drive. On macOS each directory is read with `getattrlistbulk(2)` —
+  names, types, sizes, dates and file IDs for a whole batch of entries in one syscall (≈ 1.6× faster
+  than `readdir` + `lstat` per entry: 413k files listed in ~2.8 s warm). Elsewhere `read_dir` +
+  metadata. Excluded folders are pruned before they're entered; never crosses into other mounted volumes.
 - **Index writes are diffs**: a rescan compares the walk with what's stored and only writes changed
   rows, so unchanged drives cost almost nothing and cached hashes survive.
 - **Duplicate funnel**: only files whose size collides are considered; a 48 KB sample (start, middle,

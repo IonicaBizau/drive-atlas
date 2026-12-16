@@ -2,6 +2,7 @@
 //! rolled-up sizes and a structure signature per folder.
 
 use crate::exclude::Excluder;
+use crate::listdir::EntKind;
 use anyhow::{Context, Result};
 use rayon::prelude::*;
 use std::fs::{self, Metadata};
@@ -75,16 +76,6 @@ fn dev_of(md: &Metadata) -> Option<u64> {
 #[cfg(not(unix))]
 fn dev_of(_md: &Metadata) -> Option<u64> {
     None
-}
-
-#[cfg(unix)]
-fn inode_of(md: &Metadata) -> u64 {
-    use std::os::unix::fs::MetadataExt;
-    md.ino()
-}
-#[cfg(not(unix))]
-fn inode_of(_md: &Metadata) -> u64 {
-    0
 }
 
 #[cfg(unix)]
@@ -170,74 +161,42 @@ fn walk_dir(ctx: &WalkCtx, path: PathBuf, name: String, mtime: i64, in_pkg: bool
     if ctx.cancel.load(Relaxed) {
         return node;
     }
-    let rd = match fs::read_dir(&path) {
+    let (entries, errs) = match crate::listdir::list(&path) {
         Ok(r) => r,
         Err(_) => {
             ctx.stats.errors.fetch_add(1, Relaxed);
             return node;
         }
     };
-    let mut entries = Vec::new();
-    for e in rd {
-        match e {
-            Ok(e) => entries.push(e),
-            Err(_) => {
-                ctx.stats.errors.fetch_add(1, Relaxed);
-            }
-        }
+    if errs > 0 {
+        ctx.stats.errors.fetch_add(errs, Relaxed);
     }
-    let names: Vec<String> =
-        entries.iter().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    let names: Vec<String> = entries.iter().map(|e| e.name.clone()).collect();
 
     let mut subdirs = Vec::new();
     let mut bytes = 0u64;
-    for (e, n) in entries.iter().zip(names.iter()) {
-        if !ctx.include_hidden && n.starts_with('.') {
+    for e in entries {
+        if !ctx.include_hidden && e.name.starts_with('.') {
             continue;
         }
-        let ft = match e.file_type() {
-            Ok(t) => t,
-            Err(_) => {
-                ctx.stats.errors.fetch_add(1, Relaxed);
-                continue;
-            }
-        };
-        if ft.is_symlink() {
-            continue;
-        }
-        if ft.is_dir() {
-            let child = e.path();
-            if ctx.excl.excluded_dir(n, &child, &names) {
-                ctx.stats.excluded.fetch_add(1, Relaxed);
-                continue;
-            }
-            let md = match e.metadata() {
-                Ok(m) => m,
-                Err(_) => {
-                    ctx.stats.errors.fetch_add(1, Relaxed);
+        match e.kind {
+            EntKind::Other => {}
+            EntKind::Dir => {
+                let child = path.join(&e.name);
+                if ctx.excl.excluded_dir(&e.name, &child, &names) {
+                    ctx.stats.excluded.fetch_add(1, Relaxed);
                     continue;
                 }
-            };
-            if let (Some(root), Some(d)) = (ctx.root_dev, dev_of(&md)) {
-                if root != d {
-                    continue; // another mounted volume
+                if let (Some(root), Some(d)) = (ctx.root_dev, e.dev) {
+                    if root != d {
+                        continue; // another mounted volume
+                    }
                 }
+                subdirs.push((child, e.name, e.mtime));
             }
-            subdirs.push((child, n.clone(), mtime_of(&md)));
-        } else if ft.is_file() {
-            match e.metadata() {
-                Ok(md) => {
-                    bytes += md.len();
-                    node.files.push(FileNode {
-                        name: n.clone(),
-                        size: md.len(),
-                        mtime: mtime_of(&md),
-                        inode: inode_of(&md),
-                    });
-                }
-                Err(_) => {
-                    ctx.stats.errors.fetch_add(1, Relaxed);
-                }
+            EntKind::File => {
+                bytes += e.size;
+                node.files.push(FileNode { name: e.name, size: e.size, mtime: e.mtime, inode: e.ino });
             }
         }
     }
@@ -248,7 +207,6 @@ fn walk_dir(ctx: &WalkCtx, path: PathBuf, name: String, mtime: i64, in_pkg: bool
         c.clear();
         c.push_str(&path.to_string_lossy());
     }
-    drop(entries);
 
     node.dirs = subdirs
         .into_par_iter()
