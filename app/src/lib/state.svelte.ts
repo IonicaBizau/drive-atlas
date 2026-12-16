@@ -9,7 +9,7 @@ export const ui = $state({
   job: null as null | { kind: string; progress: Progress | null; started: number },
   browse: { dirId: null as number | null, volumeId: null as number | null },
   space: { volumeId: null as number | null, list: "largest" as string },
-  dupes: { kind: null as null | "file" | "dir", volumeId: null as number | null, category: null as string | null },
+  dupes: { kind: null as null | "file" | "dir" | "similar", volumeId: null as number | null, category: null as string | null },
   searchQuery: "",
 });
 

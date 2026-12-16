@@ -13,6 +13,7 @@ shot() { # name view query theme
 shot dashboard dashboard "" light
 shot dashboard-dark dashboard "" dark
 shot duplicates duplicates "" light
+shot similar duplicates "similar" light
 shot space space "" light
 shot search search "IMG_10" light
 shot browse browse "Backup HDD" light

@@ -61,6 +61,16 @@ export interface Group {
   entries: Item[];
 }
 
+export interface SimilarPair {
+  a: Item;
+  b: Item;
+  shared_files: number;
+  shared_bytes: number;
+  a_only_files: number;
+  b_only_files: number;
+  similarity: number;
+}
+
 export interface JunkStat {
   key: string;
   title: string;
@@ -216,6 +226,7 @@ export const api = {
   onlineStatus: () => invoke<{ id: number; label: string; online: boolean }[]>("online_status"),
   mountedVolumes: () => invoke<MountedVolume[]>("mounted_volumes"),
   groups: (q: GroupQuery) => invoke<Group[]>("groups", { q }),
+  similarFolders: (min: number) => invoke<SimilarPair[]>("similar_folders", { min }),
   search: (q: SearchQuery) => invoke<SearchResult>("search", { q }),
   listDir: (dirId: number | null, volumeId: number | null) =>
     invoke<DirListing>("list_dir", { dirId, volumeId }),

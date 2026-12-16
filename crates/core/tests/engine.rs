@@ -259,3 +259,23 @@ fn tiny_files_still_count_inside_duplicate_folders() {
     assert_eq!(d.dir_groups, 1, "{d:?}");
     assert_eq!(d.file_groups, 0, "{d:?}");
 }
+
+#[test]
+fn similar_folders_are_found() {
+    let fx = fixture();
+    for i in 0..6 {
+        write(&fx.root.join(format!("Original/p{i}.raw")), &bytes(20 + i, 50_000));
+        if i < 5 {
+            write(&fx.root.join(format!("Old Backup/p{i}.raw")), &bytes(20 + i, 50_000));
+        }
+    }
+    write(&fx.root.join("Old Backup/notes.txt"), &bytes(99, 9_000));
+    index(&fx, "T");
+    let db = Db::open(&fx.db).unwrap();
+    let s = stats::similar_folders(&db, 0.5, 10).unwrap();
+    assert_eq!(s.len(), 1, "{s:?}");
+    let p = &s[0];
+    assert_eq!(p.shared_files, 5);
+    assert!((p.similarity - 250_000.0 / 300_000.0).abs() < 1e-9);
+    assert_eq!(p.a_only_files + p.b_only_files, 2);
+}

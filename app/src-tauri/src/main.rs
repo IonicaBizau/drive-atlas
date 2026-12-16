@@ -135,6 +135,11 @@ async fn groups(app: AppHandle, q: GroupQuery) -> Res<Vec<stats::Group>> {
 }
 
 #[tauri::command]
+async fn similar_folders(app: AppHandle, min: f64) -> Res<Vec<stats::SimilarPair>> {
+    read(&app, move |db, _| stats::similar_folders(db, min, 100)).await
+}
+
+#[tauri::command]
 async fn search(app: AppHandle, q: SearchQuery) -> Res<search::SearchResult> {
     read(&app, move |db, _| search::search(db, &q)).await
 }
@@ -319,6 +324,7 @@ fn main() {
             mounted_volumes,
             online_status,
             groups,
+            similar_folders,
             search,
             list_dir,
             treemap,

@@ -5,6 +5,8 @@
   import { toast, ui } from "../lib/state.svelte";
   import { trashItems } from "../lib/actions";
   import GroupCard from "../components/GroupCard.svelte";
+  import SimilarCard from "../components/SimilarCard.svelte";
+  import type { SimilarPair } from "../lib/api";
   import Icon from "../components/Icon.svelte";
 
   const PAGE = 40;
@@ -18,8 +20,11 @@
   const selected = new SvelteMap<string, Item>();
   let expandAll = $state(false);
 
+  let similar = $state<SimilarPair[]>([]);
+  let simMin = $state(0.6);
+
   const query = () => ({
-    kind: ui.dupes.kind,
+    kind: ui.dupes.kind === "similar" ? null : ui.dupes.kind,
     category: ui.dupes.category,
     volume_id: ui.dupes.volumeId,
     min_size: minSize,
@@ -29,6 +34,19 @@
 
   async function load(reset: boolean) {
     if (loading) return;
+    if (ui.dupes.kind === "similar") {
+      if (!reset) return;
+      loading = true;
+      try {
+        similar = await api.similarFolders(simMin);
+        done = true;
+      } catch (e) {
+        toast("error", "Couldn't load similar folders", String(e));
+      } finally {
+        loading = false;
+      }
+      return;
+    }
     loading = true;
     try {
       const page = await api.groups({ ...query(), limit: PAGE, offset: reset ? 0 : groups.length });
@@ -48,6 +66,7 @@
     ui.dupes.volumeId;
     sort;
     minSize;
+    simMin;
     load(true);
     api.overview().then((o) => (ov = o));
   });
@@ -126,7 +145,20 @@
       <button class:on={ui.dupes.kind === null} onclick={() => (ui.dupes.kind = null)}>All</button>
       <button class:on={ui.dupes.kind === "dir"} onclick={() => (ui.dupes.kind = "dir")}><Icon name="folder" size={14} /> Folders</button>
       <button class:on={ui.dupes.kind === "file"} onclick={() => (ui.dupes.kind = "file")}><Icon name="file" size={14} /> Files</button>
+      <button class:on={ui.dupes.kind === "similar"} onclick={() => (ui.dupes.kind = "similar")} title="Folders that are mostly — but not exactly — the same">
+        <Icon name="layers" size={14} /> Similar
+      </button>
     </div>
+    {#if ui.dupes.kind === "similar"}
+      <span class="muted" style="font-size:13px">At least</span>
+      <select bind:value={simMin}>
+        <option value={0.5}>50% in common</option>
+        <option value={0.6}>60% in common</option>
+        <option value={0.8}>80% in common</option>
+        <option value={0.9}>90% in common</option>
+      </select>
+      <div class="spacer"></div>
+    {:else}
     <input type="search" placeholder="Filter by name…" bind:value={q} oninput={reloadDebounced} style="width:180px" />
     <select bind:value={ui.dupes.volumeId}>
       <option value={null}>All drives</option>
@@ -150,8 +182,23 @@
       <option value="copies">Most copies</option>
       <option value="name">Name</option>
     </select>
+    {/if}
   </div>
 
+  {#if ui.dupes.kind === "similar"}
+    <p class="muted simhint">
+      <Icon name="info" size={14} /> Near-copies, like an outdated backup next to the original. Nothing is selected for removal here —
+      browse both, copy over what's unique, then delete the one you don't need.
+    </p>
+    {#if !loading && similar.length === 0}
+      <div class="card empty"><Icon name="layers" size={30} /><h2>No similar folders</h2><div>Try a lower threshold.</div></div>
+    {:else}
+      <div class="list">
+        {#each similar as p (p.a.id + ":" + p.b.id)}<SimilarCard pair={p} />{/each}
+        {#if loading}{#each [1, 2, 3] as _}<div class="skeleton" style="height:120px"></div>{/each}{/if}
+      </div>
+    {/if}
+  {:else}
   <div class="smart">
     <Icon name="sparkles" size={15} />
     <span class="muted">Smart select — keep one copy and select the rest:</span>
@@ -180,6 +227,7 @@
       {/if}
       <div bind:this={sentinel} style="height:1px"></div>
     </div>
+  {/if}
   {/if}
 </div>
 
@@ -219,6 +267,13 @@
     height: 28px;
     font-size: 13px;
     border-radius: 8px;
+  }
+  .simhint {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin: 0 4px 14px;
+    font-size: 13px;
   }
   .list {
     display: grid;

@@ -133,6 +133,12 @@ for i in range(25):
 os.utime(f"{bk}/Archives/project-files-2020.zip", (1500000000, 1500000000))
 os.utime(f"{bk}/Installers/Windows11.iso", (1580000000, 1580000000))
 
+# An outdated copy of the Lisbon trip: most photos, plus a couple of edits.
+for s_ in range(55, 70):
+    photo(f"{bk}/Old Photos/Lisbon (old export)/IMG_{1000 + s_:04d}.JPG", s_)
+for k in range(2):
+    photo(f"{bk}/Old Photos/Lisbon (old export)/IMG_{1100 + k:04d}-edit.JPG", 300 + k)
+
 # ── Work SSD ────────────────────────────────────────────────────────────────
 ws = os.path.join(drives, "Work SSD")
 for p in ["Brand Refresh", "Mobile App", "Annual Report"]:

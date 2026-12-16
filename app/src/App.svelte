@@ -46,7 +46,13 @@
           ui.searchQuery = "";
           go("browse");
         });
-      } else if (s.view) go(s.view as View);
+      } else if (s.view) {
+        if (s.view === "duplicates" && s.query) {
+          ui.dupes.kind = s.query as any;
+          ui.searchQuery = "";
+        }
+        go(s.view as View);
+      }
     });
     api.jobRunning().then((r) => {
       if (r) ui.job = { kind: "scan", progress: null, started: Date.now() };

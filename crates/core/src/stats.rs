@@ -434,3 +434,92 @@ pub fn treemap(db: &Db, dir_id: i64) -> Result<Vec<TreeNode>> {
     }
     Ok(v)
 }
+
+#[derive(Serialize, Debug)]
+pub struct SimilarPair {
+    pub a: Item,
+    pub b: Item,
+    /// Files (directly inside each folder) that exist in both.
+    pub shared_files: i64,
+    pub shared_bytes: i64,
+    pub a_only_files: i64,
+    pub b_only_files: i64,
+    /// shared bytes / bytes of the larger folder (direct files only).
+    pub similarity: f64,
+}
+
+/// Folders whose direct files largely overlap without being exact copies —
+/// typically an outdated backup next to the original.
+pub fn similar_folders(db: &Db, min_similarity: f64, limit: usize) -> Result<Vec<SimilarPair>> {
+    use std::collections::HashMap;
+    // Files shared by ≥2 folders (hashes only exist for size-colliding files, which is
+    // exactly the set that can be shared).
+    let mut by_hash: HashMap<Vec<u8>, (i64, Vec<i64>)> = HashMap::new();
+    {
+        let mut st = db.conn.prepare(
+            "SELECT full_hash, size, dir_id FROM files
+             WHERE size>0 AND is_link=0 AND full_hash IN
+               (SELECT full_hash FROM files WHERE full_hash IS NOT NULL AND size>0 AND is_link=0
+                GROUP BY full_hash HAVING COUNT(DISTINCT dir_id)>1)",
+        )?;
+        let mut rows = st.query([])?;
+        while let Some(r) = rows.next()? {
+            let e = by_hash.entry(r.get(0)?).or_insert((r.get(1)?, Vec::new()));
+            let d: i64 = r.get(2)?;
+            if !e.1.contains(&d) {
+                e.1.push(d);
+            }
+        }
+    }
+    let mut pairs: HashMap<(i64, i64), (i64, i64)> = HashMap::new();
+    for (size, dirs) in by_hash.values() {
+        if dirs.len() > 40 {
+            continue; // ubiquitous files (licenses, icons) say nothing about folders
+        }
+        for i in 0..dirs.len() {
+            for j in i + 1..dirs.len() {
+                let k = (dirs[i].min(dirs[j]), dirs[i].max(dirs[j]));
+                let e = pairs.entry(k).or_default();
+                e.0 += 1;
+                e.1 += size;
+            }
+        }
+    }
+    let mut cand: Vec<((i64, i64), (i64, i64))> = pairs.into_iter().filter(|(_, (n, _))| *n >= 3).collect();
+    cand.sort_by(|a, b| b.1 .1.cmp(&a.1 .1));
+    cand.truncate(limit * 8);
+
+    let ctx = Ctx::new(db)?;
+    let mut direct = db.conn.prepare_cached("SELECT COUNT(*), COALESCE(SUM(size),0) FROM files WHERE dir_id=?1 AND is_link=0")?;
+    let mut dir_q = db.conn.prepare_cached(&format!("SELECT {DIR_COLS}, d.content_hash FROM dirs d WHERE d.id=?1"))?;
+    let mut out = Vec::new();
+    for ((a, b), (n, bytes)) in cand {
+        let (na, sa): (i64, i64) = direct.query_row([a], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        let (nb, sb): (i64, i64) = direct.query_row([b], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        let sim = bytes as f64 / sa.max(sb).max(1) as f64;
+        if sim < min_similarity {
+            continue;
+        }
+        let (ia, ha) = dir_q.query_row([a], |r| Ok((dir_item(&ctx, r)?, r.get::<_, Option<Vec<u8>>>(9)?)))?;
+        let (ib, hb) = dir_q.query_row([b], |r| Ok((dir_item(&ctx, r)?, r.get::<_, Option<Vec<u8>>>(9)?)))?;
+        if ha.is_some() && ha == hb {
+            continue; // exact duplicates are reported elsewhere
+        }
+        if (na == n && nb == n) || ia.covered && ib.covered {
+            continue; // same direct files: difference is in sub-folders; or both inside duplicate folders
+        }
+        out.push(SimilarPair {
+            a: ia,
+            b: ib,
+            shared_files: n,
+            shared_bytes: bytes,
+            a_only_files: (na - n).max(0),
+            b_only_files: (nb - n).max(0),
+            similarity: sim.min(1.0),
+        });
+        if out.len() >= limit {
+            break;
+        }
+    }
+    Ok(out)
+}

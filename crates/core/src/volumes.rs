@@ -50,8 +50,43 @@ pub fn display_root(mount: &Path) -> PathBuf {
 static KEY_CACHE: Mutex<Option<HashMap<(PathBuf, u64), String>>> = Mutex::new(None);
 static LIST_CACHE: Mutex<Option<(Instant, Vec<VolumeInfo>)>> = Mutex::new(None);
 
+/// Volume UUID via getattrlist(2): a syscall instead of spawning `diskutil`.
+#[cfg(target_os = "macos")]
+fn getattrlist_uuid(mount: &Path) -> Option<String> {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    #[repr(C, packed(4))]
+    struct Buf {
+        len: u32,
+        uuid: [u8; 16],
+    }
+    let c = CString::new(mount.as_os_str().as_bytes()).ok()?;
+    let mut al: libc::attrlist = unsafe { std::mem::zeroed() };
+    al.bitmapcount = libc::ATTR_BIT_MAP_COUNT;
+    al.volattr = libc::ATTR_VOL_INFO | libc::ATTR_VOL_UUID;
+    let mut buf = Buf { len: 0, uuid: [0; 16] };
+    let r = unsafe {
+        libc::getattrlist(
+            c.as_ptr(),
+            &mut al as *mut _ as *mut libc::c_void,
+            &mut buf as *mut _ as *mut libc::c_void,
+            std::mem::size_of::<Buf>(),
+            0,
+        )
+    };
+    let u = buf.uuid;
+    if r != 0 || u == [0; 16] {
+        return None;
+    }
+    let h = |r: std::ops::Range<usize>| u[r].iter().map(|b| format!("{b:02X}")).collect::<String>();
+    Some(format!("uuid:{}-{}-{}-{}-{}", h(0..4), h(4..6), h(6..8), h(8..10), h(10..16)))
+}
+
 #[cfg(target_os = "macos")]
 fn os_volume_id(mount: &Path) -> Option<String> {
+    if let Some(id) = getattrlist_uuid(mount) {
+        return Some(id);
+    }
     let out = std::process::Command::new("diskutil")
         .arg("info")
         .arg("-plist")
