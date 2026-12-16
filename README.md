@@ -34,6 +34,8 @@ without the drives being connected.
   read; hashes are cached, so re-checks only read new or changed files.
 - **Duplicate folders** — Merkle-style folder hashes find whole copied trees (even renamed copies)
   and report only the *topmost* duplicate folder instead of thousands of file matches.
+- **Similar folders** — near-copies (an outdated backup next to the original) with the share in
+  common and the files unique to each side, so you can merge before deleting.
 - **Space analysis** — treemap per drive, breakdown by file type, largest files/folders, old & large
   files, installers and archives — each one click from cleaning up.
 - **Safe clean-up** — smart selection (keep newest / oldest / shortest path / the copy on a given
@@ -51,21 +53,25 @@ without the drives being connected.
 | --- | --- |
 | ![Space](docs/screenshots/space.png) | ![Browse](docs/screenshots/browse.png) |
 
-| Drives | Dark mode |
+| Similar folders | Drives |
 | --- | --- |
-| ![Drives](docs/screenshots/drives.png) | ![Dark](docs/screenshots/dashboard-dark.png) |
+| ![Similar](docs/screenshots/similar.png) | ![Drives](docs/screenshots/drives.png) |
+
+| Dark mode | Settings |
+| --- | --- |
+| ![Dark](docs/screenshots/dashboard-dark.png) | ![Settings](docs/screenshots/settings.png) |
 
 ## Performance
 
-Measured on an Apple Silicon MacBook (internal SSD), home folder with **440,000 files / 341 GB**:
+Measured on an Apple Silicon MacBook (internal SSD), home folder with **446,000 files / 342 GB**:
 
 | Task | Time |
 | --- | --- |
-| First index | **17 s** (walk ≈ 5–10 s, writing the index ≈ 8 s) |
-| Re-index, nothing changed | **6 s** (only ≈ 0.3 s of index writes) |
-| First duplicate check (35 GB of real duplicates verified byte-for-byte via BLAKE3) | 93 s |
+| First index | **19 s** (walk ≈ 8 s, writing the index ≈ 11 s) |
+| Re-index, nothing changed | **5 s** (only ≈ 0.3 s of index writes) |
+| First duplicate check (282k candidate files, 40 GB read and BLAKE3-verified) | 76 s |
 | Duplicate re-check (cached hashes) | **2.5 s** |
-| Search across the whole index | a few ms |
+| Search across the whole index | ~1 ms in SQLite, ~30 ms end-to-end in the CLI |
 
 How it stays fast:
 
@@ -79,6 +85,8 @@ How it stays fast:
   that *might* be duplicated (same structure signature), so folder matching stays exact.
 - **Folder hashes**: a structure signature (names + sizes, computed during the walk, zero I/O) rules out
   almost every folder before any content hash is needed.
+- **Big files** are read strictly sequentially in 8 MB chunks while the previous chunk is hashed on all
+  cores (≈ 1.1 GB/s here, 2× faster than multi-threaded mmap, which causes scattered page faults).
 - 16 reader threads per SSD (measured sweet spot; 64 is 2× slower due to kernel contention), 2 per HDD.
 
 ## Install / build

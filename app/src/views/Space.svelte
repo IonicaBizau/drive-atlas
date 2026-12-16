@@ -37,31 +37,38 @@
     const v = ui.space.volumeId;
     ui.version;
     if (v === null) return;
+    let stale = false;
     dirId = null;
     api.listDir(null, v).then((l) => {
-      dirId = l.dir.id;
+      if (!stale) dirId = l.dir.id;
     }).catch((e) => toast("error", "Couldn't open drive", String(e)));
-    api.categories(v).then((c) => (cats = c));
+    api.categories(v).then((c) => !stale && (cats = c));
+    return () => (stale = true);
   });
 
   $effect(() => {
     const d = dirId;
     ui.version;
     if (d === null) return;
+    let stale = false;
     Promise.all([api.listDir(d, null), api.treemap(d)]).then(([l, t]) => {
+      if (stale) return;
       listing = l;
       nodes = t;
     });
+    return () => (stale = true);
   });
 
   $effect(() => {
     const v = ui.space.volumeId;
     const kind = ui.space.list;
     ui.version;
+    let stale = false;
     loadingList = true;
     api.fileList({ kind, volume_id: v, limit: 100 })
-      .then((r) => (items = r))
-      .finally(() => (loadingList = false));
+      .then((r) => !stale && (items = r))
+      .finally(() => !stale && (loadingList = false));
+    return () => (stale = true);
   });
 
   const maxSize = $derived(items.reduce((a, i) => Math.max(a, i.size), 0));

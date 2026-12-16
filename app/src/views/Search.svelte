@@ -24,7 +24,9 @@
 
   const hasFilter = $derived(volumeId !== null || online !== null || category !== null || onlyDupes || minSize !== null);
 
+  let seq = 0;
   async function run() {
+    const my = ++seq;
     const q = ui.searchQuery.trim();
     if (!q && !hasFilter) {
       res = null;
@@ -32,7 +34,7 @@
     }
     busy = true;
     try {
-      res = await api.search({
+      const r = await api.search({
         q,
         volume_ids: volumeId === null ? [] : [volumeId],
         online,
@@ -42,10 +44,11 @@
         sort: !q && sort === "relevance" ? "size" : sort,
         limit: 300,
       });
+      if (my === seq) res = r;
     } catch (e) {
-      toast("error", "Search failed", String(e));
+      if (my === seq) toast("error", "Search failed", String(e));
     } finally {
-      busy = false;
+      if (my === seq) busy = false;
     }
   }
   const runDebounced = debounce(run, 120);

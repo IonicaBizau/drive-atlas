@@ -32,30 +32,28 @@
     sort,
   });
 
+  let seq = 0;
+  /** Latest request wins: switching tabs/filters never leaves stale data or spinners. */
   async function load(reset: boolean) {
-    if (loading) return;
-    if (ui.dupes.kind === "similar") {
-      if (!reset) return;
-      loading = true;
-      try {
-        similar = await api.similarFolders(simMin);
-        done = true;
-      } catch (e) {
-        toast("error", "Couldn't load similar folders", String(e));
-      } finally {
-        loading = false;
-      }
-      return;
-    }
+    if (!reset && (loading || done)) return;
+    const my = ++seq;
     loading = true;
     try {
-      const page = await api.groups({ ...query(), limit: PAGE, offset: reset ? 0 : groups.length });
-      groups = reset ? page : [...groups, ...page];
-      done = page.length < PAGE;
+      if (ui.dupes.kind === "similar") {
+        const r = await api.similarFolders(simMin);
+        if (my !== seq) return;
+        similar = r;
+        done = true;
+      } else {
+        const page = await api.groups({ ...query(), limit: PAGE, offset: reset ? 0 : groups.length });
+        if (my !== seq) return;
+        groups = reset ? page : [...groups, ...page];
+        done = page.length < PAGE;
+      }
     } catch (e) {
-      toast("error", "Couldn't load duplicates", String(e));
+      if (my === seq) toast("error", "Couldn't load duplicates", String(e));
     } finally {
-      loading = false;
+      if (my === seq) loading = false;
     }
   }
 

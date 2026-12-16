@@ -21,15 +21,18 @@
       listing = null;
       return;
     }
+    let stale = false;
     api.listDir(dirId, volumeId)
       .then((l) => {
+        if (stale) return;
         listing = l;
         filter = "";
       })
       .catch((e) => {
         toast("error", "Couldn't open folder", String(e));
-        ui.browse = { dirId: null, volumeId: null };
+        if (!stale) ui.browse = { dirId: null, volumeId: null };
       });
+    return () => (stale = true);
   });
 
   const vol = $derived(listing ? vols.find((v) => v.id === listing!.dir.volume_id) : null);
