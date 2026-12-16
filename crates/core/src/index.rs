@@ -15,6 +15,13 @@ pub fn data_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
+/// Disposable data (thumbnails): ~/Library/Caches/DriveAtlas, %LOCALAPPDATA%, ~/.cache.
+pub fn cache_dir() -> PathBuf {
+    directories::ProjectDirs::from("", "", "DriveAtlas")
+        .map(|p| p.cache_dir().to_path_buf())
+        .unwrap_or_else(|| std::env::temp_dir().join("DriveAtlas"))
+}
+
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS volumes(
   id INTEGER PRIMARY KEY,

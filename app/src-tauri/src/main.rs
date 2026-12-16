@@ -174,6 +174,58 @@ async fn folder_diff(app: AppHandle, a: i64, b: i64) -> Res<stats::FolderDiff> {
     read(&app, move |db, _| stats::folder_diff(db, a, b)).await
 }
 
+/// Small cached JPEG thumbnail for an image (macOS: `sips`, handles HEIC/RAW).
+/// Returns the path to show; elsewhere the original image path is returned.
+#[tauri::command]
+async fn thumbnail(path: String) -> Res<String> {
+    #[cfg(target_os = "macos")]
+    {
+        static SLOTS: std::sync::Mutex<usize> = std::sync::Mutex::new(0);
+        let src = PathBuf::from(&path);
+        let md = std::fs::metadata(&src).map_err(err)?;
+        let key = blake3::hash(
+            format!("{path}|{}|{:?}", md.len(), md.modified().ok()).as_bytes(),
+        )
+        .to_hex();
+        let dir = atlas_core::index::cache_dir().join("thumbs");
+        let out = dir.join(format!("{}.jpg", &key[..24]));
+        if out.exists() {
+            return Ok(out.to_string_lossy().into_owned());
+        }
+        std::fs::create_dir_all(&dir).map_err(err)?;
+        let out2 = out.clone();
+        return tauri::async_runtime::spawn_blocking(move || {
+            // At most 4 conversions at a time.
+            loop {
+                let mut n = SLOTS.lock().unwrap();
+                if *n < 4 {
+                    *n += 1;
+                    break;
+                }
+                drop(n);
+                std::thread::sleep(std::time::Duration::from_millis(15));
+            }
+            let st = std::process::Command::new("sips")
+                .args(["-s", "format", "jpeg", "-s", "formatOptions", "70", "-Z", "160"])
+                .arg(&src)
+                .arg("--out")
+                .arg(&out2)
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status();
+            *SLOTS.lock().unwrap() -= 1;
+            match st {
+                Ok(s) if s.success() && out2.exists() => Ok(out2.to_string_lossy().into_owned()),
+                _ => Err("no thumbnail".to_string()),
+            }
+        })
+        .await
+        .map_err(err)?;
+    }
+    #[allow(unreachable_code)]
+    Ok(path)
+}
+
 #[tauri::command]
 async fn search(app: AppHandle, q: SearchQuery) -> Res<search::SearchResult> {
     read(&app, move |db, _| search::search(db, &q)).await
@@ -375,6 +427,7 @@ fn main() {
             groups,
             similar_folders,
             folder_diff,
+            thumbnail,
             search,
             export_dupes,
             export_search,
