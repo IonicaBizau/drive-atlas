@@ -6,6 +6,8 @@
   import ItemRow from "../components/ItemRow.svelte";
   import Icon from "../components/Icon.svelte";
   import Sparkline from "../components/Sparkline.svelte";
+  import SelectBar from "../components/SelectBar.svelte";
+  import { SvelteMap } from "svelte/reactivity";
   import { date } from "../lib/format";
   import type { HistoryPoint } from "../lib/api";
 
@@ -17,6 +19,12 @@
   let cats = $state<CategoryStat[]>([]);
   let loadingList = $state(false);
   let hist = $state<HistoryPoint[]>([]);
+  const selected = new SvelteMap<string, Item>();
+  const key = (i: Item) => `${i.kind}:${i.id}`;
+  function pick(i: Item, on: boolean) {
+    if (on) selected.set(key(i), i);
+    else selected.delete(key(i));
+  }
   let chartW = $state(600);
 
   const LISTS = [
@@ -160,7 +168,7 @@
     <div class="card lcard">
       <div class="seg">
         {#each LISTS as l}
-          <button class:on={ui.space.list === l.key} onclick={() => (ui.space.list = l.key)}>{l.label}</button>
+          <button class:on={ui.space.list === l.key} onclick={() => { ui.space.list = l.key; selected.clear(); }}>{l.label}</button>
         {/each}
       </div>
       <div class="items">
@@ -170,13 +178,15 @@
           <div class="empty">Nothing here — nice and tidy.</div>
         {:else}
           {#each items as it (it.kind + it.id)}
-            <ItemRow item={it} {maxSize} />
+            <ItemRow item={it} {maxSize} checkbox checked={selected.has(key(it))} onselect={(on) => pick(it, on)} />
           {/each}
         {/if}
       </div>
     </div>
   {/if}
 </div>
+
+<SelectBar {selected} />
 
 <style>
   .small {
@@ -271,5 +281,6 @@
   }
   .items {
     margin-top: 10px;
+    padding-bottom: 70px;
   }
 </style>

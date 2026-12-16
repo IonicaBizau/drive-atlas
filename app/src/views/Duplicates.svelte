@@ -4,9 +4,10 @@
   import { bytes, count, debounce, plural } from "../lib/format";
   import { toast, ui } from "../lib/state.svelte";
   import { runJob } from "../lib/state.svelte";
-  import { exportCsv, trashItems } from "../lib/actions";
+  import { exportCsv } from "../lib/actions";
   import GroupCard from "../components/GroupCard.svelte";
   import SimilarCard from "../components/SimilarCard.svelte";
+  import SelectBar from "../components/SelectBar.svelte";
   import type { SimilarPair } from "../lib/api";
   import Icon from "../components/Icon.svelte";
 
@@ -83,7 +84,6 @@
     return () => io.disconnect();
   });
 
-  const selBytes = $derived([...selected.values()].reduce((a, i) => a + i.size, 0));
 
   type Rule = "newest" | "oldest" | "shortest" | "longest" | "volume" | "per-drive";
   let keepVolume = $state<number | null>(null);
@@ -126,10 +126,6 @@
     }
     expandAll = true;
     if (!selected.size) toast("info", "Nothing to select", "No removable copies match that rule on connected drives.");
-  }
-
-  async function trashSelected() {
-    if (await trashItems([...selected.values()])) selected.clear();
   }
 
   async function findDupes() {
@@ -255,21 +251,7 @@
   {/if}
 </div>
 
-<svelte:window onkeydown={(e) => e.key === "Escape" && selected.size && selected.clear()} />
-
-{#if selected.size}
-  <div class="footer fade-up">
-    <div class="ft card">
-      <div>
-        <div style="font-weight:650">{count(selected.size)} selected</div>
-        <div class="muted" style="font-size:12.5px">{bytes(selBytes)} will be freed · Esc to clear</div>
-      </div>
-      <div class="spacer"></div>
-      <button class="btn" onclick={() => selected.clear()}>Clear</button>
-      <button class="btn danger" onclick={trashSelected}><Icon name="trash" size={15} /> Move to Trash</button>
-    </div>
-  </div>
-{/if}
+<SelectBar {selected} />
 
 <style>
   .toolbar {
@@ -305,24 +287,5 @@
     display: grid;
     gap: 10px;
     padding-bottom: 90px;
-  }
-  .footer {
-    position: fixed;
-    left: 236px;
-    right: 0;
-    bottom: 18px;
-    display: flex;
-    justify-content: center;
-    pointer-events: none;
-    z-index: 20;
-  }
-  .ft {
-    pointer-events: auto;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    width: min(720px, calc(100% - 64px));
-    padding: 12px 14px 12px 20px;
-    box-shadow: var(--shadow-lg);
   }
 </style>

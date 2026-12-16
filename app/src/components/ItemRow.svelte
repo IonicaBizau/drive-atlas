@@ -18,6 +18,7 @@
     note = "",
     query = "",
     active = false,
+    onselect,
   }: {
     item: Item;
     maxSize?: number;
@@ -31,6 +32,7 @@
     query?: string;
     /** Keyboard selection (search results). */
     active?: boolean;
+    onselect?: (checked: boolean) => void;
   } = $props();
 
   let rowEl: HTMLElement;
@@ -47,7 +49,13 @@
 
 <div class="row" class:offline={!item.online} class:checked class:active bind:this={rowEl}>
   {#if checkbox}
-    <input type="checkbox" bind:checked disabled={!item.online} title={item.online ? "" : `Connect ${item.volume_label} to remove`} />
+    <input
+      type="checkbox"
+      bind:checked
+      onchange={() => onselect?.(checked)}
+      disabled={!item.online}
+      title={item.online ? "Select" : `Connect ${item.volume_label} to remove`}
+    />
   {/if}
   {#if item.kind === "file" && item.online && item.abs_path && isImage(item.ext)}
     <Thumb path={item.abs_path} size={34} ext={item.ext} />
