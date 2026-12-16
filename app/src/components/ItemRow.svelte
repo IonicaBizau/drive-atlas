@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Item } from "../lib/api";
-  import { bytes, date, isImage, parentPath } from "../lib/format";
+  import { bytes, date, highlight, isImage, parentPath } from "../lib/format";
   import { openItem, reveal, trashItems } from "../lib/actions";
   import { browseTo } from "../lib/state.svelte";
   import FileIcon from "./FileIcon.svelte";
@@ -16,6 +16,8 @@
     checked = $bindable(false),
     canTrash = true,
     note = "",
+    query = "",
+    active = false,
   }: {
     item: Item;
     maxSize?: number;
@@ -25,7 +27,16 @@
     checked?: boolean;
     canTrash?: boolean;
     note?: string;
+    /** Highlight these words in the name. */
+    query?: string;
+    /** Keyboard selection (search results). */
+    active?: boolean;
   } = $props();
+
+  let rowEl: HTMLElement;
+  $effect(() => {
+    if (active) rowEl?.scrollIntoView({ block: "nearest" });
+  });
 
   const folderLike = $derived(item.kind === "dir" && !item.is_pkg);
   function primary() {
@@ -34,7 +45,7 @@
   }
 </script>
 
-<div class="row" class:offline={!item.online} class:checked>
+<div class="row" class:offline={!item.online} class:checked class:active bind:this={rowEl}>
   {#if checkbox}
     <input type="checkbox" bind:checked disabled={!item.online} title={item.online ? "" : `Connect ${item.volume_label} to remove`} />
   {/if}
@@ -45,7 +56,7 @@
   {/if}
   <button class="main" ondblclick={primary} onclick={() => folderLike && browseTo(item.id)}>
     <div class="name ellipsis">
-      {item.name}
+      <span class="ellipsis">{#each highlight(item.name, query) as part}{#if part.m}<mark>{part.t}</mark>{:else}{part.t}{/if}{/each}</span>
       {#if item.is_dupe}<span class="badge accent tiny">duplicate</span>{:else if item.covered}<span class="badge accent tiny">in duplicate folder</span>{/if}
       {#if item.is_pkg}<span class="badge tiny" title="A folder that works like a single file">package</span>{/if}
       {#if note}<span class="badge warn tiny">{note}</span>{/if}
@@ -101,6 +112,19 @@
   }
   .row:hover {
     background: var(--bg-sunk);
+  }
+  .row.active {
+    background: var(--accent-soft);
+    box-shadow: inset 3px 0 0 var(--accent);
+  }
+  .row.active .acts {
+    opacity: 1;
+  }
+  mark {
+    background: color-mix(in srgb, var(--warn) 28%, transparent);
+    color: inherit;
+    border-radius: 3px;
+    padding: 0 1px;
   }
   .row.checked {
     background: var(--danger-soft);

@@ -278,6 +278,12 @@ fn similar_folders_are_found() {
     assert_eq!(p.shared_files, 5);
     assert!((p.similarity - 250_000.0 / 300_000.0).abs() < 1e-9);
     assert_eq!(p.a_only_files + p.b_only_files, 2);
+    let (orig, backup) = if p.a.name == "Original" { (&p.a, &p.b) } else { (&p.b, &p.a) };
+    let d = stats::folder_diff(&db, orig.id, backup.id).unwrap();
+    assert_eq!(d.same, 5);
+    assert_eq!(d.only_a.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(), vec!["p5.raw"]);
+    assert_eq!(d.only_b.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(), vec!["notes.txt"]);
+    assert!(d.changed.is_empty());
 }
 
 #[test]

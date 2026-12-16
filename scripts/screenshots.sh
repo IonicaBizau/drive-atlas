@@ -6,8 +6,10 @@ DB=$1; OUT=$2; APP=${APP:-target/release/bundle/macos/DriveAtlas.app/Contents/Ma
 mkdir -p "$OUT"
 shot() { # name view query theme
   ATLAS_DEMO=1 ATLAS_DB=$DB ATLAS_START_VIEW=$2 ATLAS_START_QUERY=$3 ATLAS_THEME=$4 "$APP" >/dev/null 2>&1 &
-  local pid=$!; sleep ${WAIT:-4}
-  local wid; wid=$(swift scripts/winid.swift DriveAtlas) && screencapture -x -o -l "$wid" "$OUT/$1.png"
+  local pid=$! wid="" i
+  for i in $(seq 1 40); do wid=$(swift scripts/winid.swift DriveAtlas 2>/dev/null) && break; sleep 0.5; done
+  sleep ${WAIT:-3}   # let the view load and render
+  [ -n "$wid" ] && screencapture -x -o -l "$wid" "$OUT/$1.png" || echo "no window for $1" >&2
   kill $pid; wait $pid 2>/dev/null; sleep 1
 }
 shot dashboard dashboard "" light

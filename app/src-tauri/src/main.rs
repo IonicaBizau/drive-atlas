@@ -170,6 +170,11 @@ async fn export_search(app: AppHandle, q: SearchQuery, path: String) -> Res<usiz
 }
 
 #[tauri::command]
+async fn folder_diff(app: AppHandle, a: i64, b: i64) -> Res<stats::FolderDiff> {
+    read(&app, move |db, _| stats::folder_diff(db, a, b)).await
+}
+
+#[tauri::command]
 async fn search(app: AppHandle, q: SearchQuery) -> Res<search::SearchResult> {
     read(&app, move |db, _| search::search(db, &q)).await
 }
@@ -369,6 +374,7 @@ fn main() {
             online_status,
             groups,
             similar_folders,
+            folder_diff,
             search,
             export_dupes,
             export_search,

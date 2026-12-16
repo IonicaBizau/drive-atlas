@@ -92,3 +92,25 @@ export function parentPath(rel: string): string {
   const i = rel.lastIndexOf("/");
   return "/" + (i < 0 ? "" : rel.slice(0, i));
 }
+
+/** Split `text` into plain/match parts for every (case-insensitive) occurrence of the query's words. */
+export function highlight(text: string, query: string): { t: string; m: boolean }[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return [{ t: text, m: false }];
+  const lower = text.toLowerCase();
+  const hit = new Array(text.length).fill(false);
+  for (const w of words) {
+    let i = lower.indexOf(w);
+    while (i >= 0) {
+      for (let k = i; k < i + w.length; k++) hit[k] = true;
+      i = lower.indexOf(w, i + w.length);
+    }
+  }
+  const out: { t: string; m: boolean }[] = [];
+  for (let i = 0; i < text.length; i++) {
+    const last = out[out.length - 1];
+    if (last && last.m === hit[i]) last.t += text[i];
+    else out.push({ t: text[i], m: hit[i] });
+  }
+  return out;
+}

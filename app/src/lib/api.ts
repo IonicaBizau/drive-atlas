@@ -73,6 +73,13 @@ export interface SimilarPair {
   similarity: number;
 }
 
+export interface FolderDiff {
+  only_a: Item[];
+  only_b: Item[];
+  changed: [Item, Item][];
+  same: number;
+}
+
 export interface JunkStat {
   key: string;
   title: string;
@@ -247,6 +254,7 @@ export const api = {
   groups: (q: GroupQuery) => invoke<Group[]>("groups", { q }),
   exportDupes: (q: GroupQuery, path: string) => invoke<number>("export_dupes", { q, path }),
   exportSearch: (q: SearchQuery, path: string) => invoke<number>("export_search", { q, path }),
+  folderDiff: (a: number, b: number) => invoke<FolderDiff>("folder_diff", { a, b }),
   similarFolders: (min: number) => invoke<SimilarPair[]>("similar_folders", { min }),
   search: (q: SearchQuery) => invoke<SearchResult>("search", { q }),
   listDir: (dirId: number | null, volumeId: number | null) =>

@@ -3,7 +3,8 @@
   import { count, debounce } from "../lib/format";
   import { toast, ui } from "../lib/state.svelte";
   import ItemRow from "../components/ItemRow.svelte";
-  import { exportCsv } from "../lib/actions";
+  import { exportCsv, openItem, reveal } from "../lib/actions";
+  import { browseTo } from "../lib/state.svelte";
   import Icon from "../components/Icon.svelte";
 
   let vols = $state<VolumeStat[]>([]);
@@ -25,6 +26,33 @@
   // Packages (Logic projects, photo libraries…) are shown with files.
   const dirs = $derived((res?.dirs ?? []).filter((d) => !d.is_pkg));
   const files = $derived([...(res?.dirs ?? []).filter((d) => d.is_pkg), ...(res?.files ?? [])]);
+
+  // Keyboard navigation over folders + files.
+  let cursor = $state(-1);
+  const all = $derived([...dirs, ...files]);
+  $effect(() => {
+    res;
+    cursor = -1;
+  });
+  function onkey(e: KeyboardEvent) {
+    if (!all.length || ui.view !== "search") return;
+    const mod = e.metaKey || e.ctrlKey;
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      cursor = Math.min(all.length - 1, cursor + 1);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      cursor = Math.max(-1, cursor - 1);
+    } else if (cursor >= 0 && e.key === "Enter") {
+      e.preventDefault();
+      const it = all[cursor];
+      if (it.kind === "dir" && !it.is_pkg) browseTo(it.id);
+      else if (it.online) openItem(it);
+    } else if (cursor >= 0 && mod && e.key.toLowerCase() === "r") {
+      e.preventDefault();
+      if (all[cursor].online) reveal(all[cursor]);
+    }
+  }
 
   const hasFilter = $derived(volumeId !== null || online !== null || category !== null || onlyDupes || minSize !== null);
 
@@ -80,6 +108,8 @@
   });
 </script>
 
+<svelte:window onkeydown={onkey} />
+
 <div class="page">
   <div class="sbox card">
     <Icon name="search" size={22} />
@@ -94,7 +124,12 @@
       spellcheck="false"
       autocomplete="off"
     />
-    {#if busy}<span class="faint small">searching…</span>{:else if res}<span class="faint small">{res.elapsed_ms} ms</span>{/if}
+    {#if busy}<span class="faint small">searching…</span>{:else if res}<span class="faint small">{res.elapsed_ms} ms · ↑↓ Enter ⌘R</span>{/if}
+    {#if res && (res.dirs.length || res.files.length)}
+      <button class="btn sm ghost" title="Export all matches as CSV" onclick={() => exportCsv("search.csv", "item", (p) => api.exportSearch(lastQuery(), p))}>
+        <Icon name="export" size={14} /> CSV
+      </button>
+    {/if}
   </div>
 
   <div class="filters">
@@ -119,11 +154,6 @@
     </select>
     <label class="chk"><input type="checkbox" bind:checked={onlyDupes} /> Only duplicates</label>
     <div class="spacer"></div>
-    {#if res && (res.dirs.length || res.files.length)}
-      <button class="btn" title="Export all matches as CSV" onclick={() => exportCsv("search.csv", "item", (p) => api.exportSearch(lastQuery(), p))}>
-        <Icon name="export" size={15} /> CSV
-      </button>
-    {/if}
     <select bind:value={sort}>
       <option value="relevance">Best match</option>
       <option value="size">Largest</option>
@@ -148,13 +178,13 @@
     {#if dirs.length}
       <h3 class="sec">Folders <span class="faint">{count(dirs.length)}</span></h3>
       <div class="card list">
-        {#each dirs as d (d.id)}<ItemRow item={d} canTrash={false} />{/each}
+        {#each dirs as d, i (d.id)}<ItemRow item={d} canTrash={false} query={ui.searchQuery} active={cursor === i} />{/each}
       </div>
     {/if}
     {#if files.length}
       <h3 class="sec">Files <span class="faint">{count(files.length)}{res.files.length >= 300 ? "+" : ""}</span></h3>
       <div class="card list">
-        {#each files as f (f.kind + f.id)}<ItemRow item={f} />{/each}
+        {#each files as f, i (f.kind + f.id)}<ItemRow item={f} query={ui.searchQuery} active={cursor === dirs.length + i} />{/each}
       </div>
     {/if}
   {/if}

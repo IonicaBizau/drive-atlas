@@ -195,7 +195,7 @@
       <div class="card empty"><Icon name="layers" size={30} /><h2>No similar folders</h2><div>Try a lower threshold.</div></div>
     {:else}
       <div class="list">
-        {#each similar as p (p.a.id + ":" + p.b.id)}<SimilarCard pair={p} />{/each}
+        {#each similar as p, i (p.a.id + ":" + p.b.id)}<SimilarCard pair={p} initiallyOpen={i === 0} />{/each}
         {#if loading}{#each [1, 2, 3] as _}<div class="skeleton" style="height:120px"></div>{/each}{/if}
       </div>
     {/if}

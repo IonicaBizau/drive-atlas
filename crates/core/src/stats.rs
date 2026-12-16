@@ -575,3 +575,68 @@ pub fn similar_folders(db: &Db, min_similarity: f64, limit: usize) -> Result<Vec
     }
     Ok(out)
 }
+
+#[derive(Serialize, Debug, Default)]
+pub struct FolderDiff {
+    /// Files only in A / only in B (by content, then by name).
+    pub only_a: Vec<Item>,
+    pub only_b: Vec<Item>,
+    /// Same name on both sides but different content.
+    pub changed: Vec<(Item, Item)>,
+    pub same: i64,
+}
+
+/// What differs between two folders' direct files — to merge near-copies safely.
+pub fn folder_diff(db: &Db, a: i64, b: i64) -> Result<FolderDiff> {
+    let ctx = Ctx::new(db)?;
+    let load = |dir: i64| -> Result<Vec<(Item, Option<Vec<u8>>)>> {
+        Ok(db
+            .conn
+            .prepare_cached(&format!(
+                "SELECT {FILE_COLS}, f.full_hash FROM files f JOIN dirs d ON d.id=f.dir_id WHERE f.dir_id=?1 ORDER BY f.name"
+            ))?
+            .query_map([dir], |r| Ok((file_item(&ctx, r)?, r.get::<_, Option<Vec<u8>>>(9)?)))?
+            .collect::<rusqlite::Result<_>>()?)
+    };
+    let mut fa = load(a)?;
+    let mut fb = load(b)?;
+    let mut out = FolderDiff::default();
+
+    // 1. Identical content (any name).
+    let mut used_b = vec![false; fb.len()];
+    let mut keep_a = Vec::new();
+    for (ia, ha) in fa.drain(..) {
+        let m = ha.as_ref().and_then(|h| {
+            fb.iter().enumerate().position(|(j, (_, hb))| !used_b[j] && hb.as_ref() == Some(h))
+        });
+        match m {
+            Some(j) => {
+                used_b[j] = true;
+                out.same += 1;
+            }
+            None => keep_a.push((ia, ha)),
+        }
+    }
+    let rest_b: Vec<(Item, Option<Vec<u8>>)> =
+        fb.drain(..).enumerate().filter(|(j, _)| !used_b[*j]).map(|(_, x)| x).collect();
+
+    // 2. Same name: same size without hashes counts as the same, otherwise "changed".
+    let mut by_name: HashMap<String, (Item, Option<Vec<u8>>)> =
+        rest_b.into_iter().map(|x| (x.0.name.clone(), x)).collect();
+    for (ia, ha) in keep_a {
+        match by_name.remove(&ia.name) {
+            Some((ib, hb)) => {
+                if ia.size == ib.size && (ha.is_none() || hb.is_none()) {
+                    out.same += 1;
+                } else {
+                    out.changed.push((ia, ib));
+                }
+            }
+            None => out.only_a.push(ia),
+        }
+    }
+    let mut only_b: Vec<Item> = by_name.into_values().map(|x| x.0).collect();
+    only_b.sort_by(|x, y| x.name.cmp(&y.name));
+    out.only_b = only_b;
+    Ok(out)
+}
