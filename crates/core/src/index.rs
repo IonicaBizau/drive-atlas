@@ -137,6 +137,8 @@ pub struct WriteStats {
     pub dirs_added: u64,
     pub dirs_changed: u64,
     pub dirs_removed: u64,
+    /// Folders that could not be read and were left as previously indexed.
+    pub dirs_kept: u64,
 }
 
 
@@ -409,6 +411,8 @@ impl Db {
                 None => None,
             };
 
+            // Parents of folders kept as-is: their totals are recomputed from the index.
+            let mut kept_parents: Vec<i64> = Vec::new();
             // Existing folders whose files changed: their folder hashes are stale.
             let mut dirty: std::collections::HashSet<i64> = std::collections::HashSet::new();
             let mut stack: Vec<(&DirNode, Option<i64>, String, usize, String, Option<i64>)> =
@@ -420,11 +424,11 @@ impl Db {
                 let id = match old_dirs.get_mut(&path) {
                     Some(od) => {
                         od.seen = true;
-                        if od.mtime != node.mtime
+                        if !node.unreadable && (od.mtime != node.mtime
                             || od.total != node.total_size as i64
                             || od.fc != node.file_count as i64
                             || od.dc != node.dir_count as i64
-                            || od.sig.as_deref() != Some(&node.sig[..])
+                            || od.sig.as_deref() != Some(&node.sig[..]))
                         {
                             up_dir.execute(params![
                                 od.id,
@@ -465,6 +469,26 @@ impl Db {
                         id
                     }
                 };
+                if node.unreadable && existed {
+                    // Couldn't list it this time: keep everything the index knew below it.
+                    let sub = subtree_prefix(&path);
+                    let keep: Vec<i64> = old_dirs
+                        .iter_mut()
+                        .filter(|(p, _)| *p == &path || p.starts_with(&sub))
+                        .map(|(_, d)| {
+                            d.seen = true;
+                            d.id
+                        })
+                        .collect();
+                    for k in keep {
+                        old_files.remove(&k);
+                    }
+                    if let Some(p) = parent_id {
+                        kept_parents.push(p);
+                    }
+                    ws.dirs_kept += 1;
+                    continue;
+                }
                 let mut olds = old_files.remove(&id).unwrap_or_default();
                 let before = ws.files_added + ws.files_changed + ws.files_removed;
                 for f in &node.files {
@@ -518,6 +542,12 @@ impl Db {
             )?;
             for id in &dirty {
                 clear.execute([id])?;
+            }
+
+            for p in &kept_parents {
+                for id in ancestors_inclusive(&tx, *p)? {
+                    recompute_dir(&tx, id)?;
+                }
             }
 
             // Folders that disappeared, and their files.

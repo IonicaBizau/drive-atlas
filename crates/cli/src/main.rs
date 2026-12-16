@@ -177,6 +177,9 @@ fn main() -> Result<()> {
             if r.excluded > 0 {
                 println!("Skipped {} excluded folders", r.excluded);
             }
+            if c.dirs_kept > 0 {
+                println!("Kept {} unreadable folders as previously indexed", c.dirs_kept);
+            }
             if let Some(d) = r.dupes {
                 println!(
                     "Duplicates: {} file groups, {} folder groups, {} reclaimable (hashed {} files / {} in {:.2}s)",

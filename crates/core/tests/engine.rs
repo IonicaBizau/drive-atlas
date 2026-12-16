@@ -429,3 +429,27 @@ fn backups_vs_same_drive_waste() {
     let o = stats::overview(&db).unwrap();
     assert_eq!(o.same_drive_bytes, 90_000);
 }
+
+#[cfg(unix)]
+#[test]
+fn unreadable_folders_keep_their_index() {
+    use std::os::unix::fs::PermissionsExt;
+    let fx = fixture();
+    write(&fx.root.join("ok/a.txt"), b"aaaa");
+    write(&fx.root.join("locked/deep/b.txt"), b"bbbbbbbb");
+    write(&fx.root.join("locked/c.txt"), b"cc");
+    index(&fx, "T");
+    // The folder becomes unreadable (permissions, flaky cable…) and a new file appears elsewhere.
+    fs::set_permissions(fx.root.join("locked"), fs::Permissions::from_mode(0o000)).unwrap();
+    write(&fx.root.join("ok/new.txt"), b"n");
+    let r = index(&fx, "T");
+    fs::set_permissions(fx.root.join("locked"), fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(r.changes.dirs_kept, 1, "{r:?}");
+    assert_eq!(r.changes.files_removed, 0);
+    assert_eq!(r.changes.files_added, 1);
+    let db = Db::open(&fx.db).unwrap();
+    let s = search::search(&db, &SearchQuery { q: "b.txt".into(), ..Default::default() }).unwrap();
+    assert_eq!(s.files.len(), 1, "file inside the unreadable folder is still indexed");
+    let root = search::list_dir(&db, None, Some(db.volumes().unwrap()[0].id), 10).unwrap();
+    assert_eq!(root.dir.size, 4 + 8 + 2 + 1, "totals still include the kept folder");
+}

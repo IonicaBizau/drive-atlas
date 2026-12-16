@@ -166,6 +166,13 @@ pub fn run(
                         if cancel.load(Relaxed) {
                             return; // never replace good data with a partial walk
                         }
+                        if !abs.is_dir() {
+                            errors.lock().unwrap().push(anyhow::anyhow!(
+                                "{} disappeared during the scan (drive disconnected?) — its index was left unchanged",
+                                abs.display()
+                            ));
+                            continue;
+                        }
                         match tree {
                             Ok(tree) => {
                                 progress(Progress::Writing {
@@ -187,6 +194,7 @@ pub fn run(
                                         c.dirs_added += w.dirs_added;
                                         c.dirs_changed += w.dirs_changed;
                                         c.dirs_removed += w.dirs_removed;
+                                        c.dirs_kept += w.dirs_kept;
                                     }
                                     Err(e) => errors.lock().unwrap().push(e),
                                 }

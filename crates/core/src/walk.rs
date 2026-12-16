@@ -30,6 +30,8 @@ pub struct DirNode {
     pub dir_count: u64,
     /// A package (e.g. `Song.logicx`): behaves like one file.
     pub is_pkg: bool,
+    /// Could not be listed (permissions, I/O error): keep what the index knew.
+    pub unreadable: bool,
     /// Hash of the sorted children `(name, size)` / `(name, child sig)`. The
     /// folder's own name is not included, so renamed copies still match.
     pub sig: [u8; 16],
@@ -165,6 +167,7 @@ fn walk_dir(ctx: &WalkCtx, path: PathBuf, name: String, mtime: i64, in_pkg: bool
         Ok(r) => r,
         Err(_) => {
             ctx.stats.errors.fetch_add(1, Relaxed);
+            node.unreadable = true;
             return node;
         }
     };
