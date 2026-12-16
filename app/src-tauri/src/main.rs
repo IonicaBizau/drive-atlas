@@ -193,7 +193,7 @@ async fn open_item(app: AppHandle, item: ItemRef) -> Res<()> {
 
 #[tauri::command]
 async fn forget_volume(app: AppHandle, id: i64) -> Res<()> {
-    read(&app, move |db, _| db.forget_volume(id)).await
+    read(&app, move |db, s| db.forget_volume(id, s.min_dupe_size)).await
 }
 
 #[tauri::command]

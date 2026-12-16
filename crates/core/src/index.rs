@@ -190,9 +190,8 @@ impl Db {
         let mut out = HashMap::new();
         for v in self.volumes()? {
             if let Some(m) = mounted.get(&v.key) {
-                if m.mount_point.to_string_lossy() != v.mount_point
-                    || m.free_bytes as i64 != v.free_bytes
-                {
+                // Keep reads cheap: only write when the mount moved or the info is stale.
+                if m.mount_point.to_string_lossy() != v.mount_point || now_secs() - v.last_seen > 60 {
                     self.conn.execute(
                         "UPDATE volumes SET mount_point=?2, free_bytes=?3, total_bytes=?4, last_seen=?5 WHERE id=?1",
                         params![
@@ -212,7 +211,7 @@ impl Db {
         Ok(out)
     }
 
-    pub fn forget_volume(&mut self, id: i64) -> Result<()> {
+    pub fn forget_volume(&mut self, id: i64, min_dupe_size: u64) -> Result<()> {
         let tx = self.conn.transaction()?;
         tx.execute(
             "DELETE FROM names_fts WHERE rowid IN (SELECT id FROM files WHERE volume_id=?1)",
@@ -226,7 +225,7 @@ impl Db {
         tx.execute("DELETE FROM dirs WHERE volume_id=?1", [id])?;
         tx.execute("DELETE FROM volumes WHERE id=?1", [id])?;
         tx.commit()?;
-        self.refresh_groups(1)?;
+        self.refresh_groups(min_dupe_size)?;
         Ok(())
     }
 
@@ -347,7 +346,7 @@ impl Db {
                  VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
             )?;
             let mut up_dir = tx.prepare(
-                "UPDATE dirs SET mtime=?2, total_size=?3, file_count=?4, dir_count=?5, struct_sig=?6 WHERE id=?1",
+                "UPDATE dirs SET mtime=?2, total_size=?3, file_count=?4, dir_count=?5, struct_sig=?6, content_hash=NULL WHERE id=?1",
             )?;
             let mut ins_file = tx.prepare(
                 "INSERT INTO files(id,volume_id,dir_id,name,ext,size,mtime,inode) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
@@ -360,9 +359,12 @@ impl Db {
             let mut del_fts = tx.prepare("DELETE FROM names_fts WHERE rowid=?1")?;
             let root_name = if root_rel.is_empty() { vol_label.to_string() } else { tree.name.clone() };
 
+            // Existing folders whose files changed: their folder hashes are stale.
+            let mut dirty: std::collections::HashSet<i64> = std::collections::HashSet::new();
             let mut stack: Vec<(&DirNode, Option<i64>, String, usize, String)> =
                 vec![(tree, parent, root_rel.to_string(), parts.len(), root_name)];
             while let Some((node, parent_id, path, depth, name)) = stack.pop() {
+                let existed = old_dirs.contains_key(&path);
                 let id = match old_dirs.get_mut(&path) {
                     Some(od) => {
                         od.seen = true;
@@ -406,6 +408,7 @@ impl Db {
                     }
                 };
                 let mut olds = old_files.remove(&id).unwrap_or_default();
+                let before = ws.files_added + ws.files_changed + ws.files_removed;
                 for f in &node.files {
                     match olds.remove(&f.name) {
                         Some(o) => {
@@ -437,9 +440,21 @@ impl Db {
                     del_fts.execute([o.id])?;
                     ws.files_removed += 1;
                 }
+                if existed && ws.files_added + ws.files_changed + ws.files_removed > before {
+                    dirty.insert(id);
+                }
                 for d in node.dirs.iter().rev() {
                     stack.push((d, Some(id), join_rel(&path, &d.name), depth + 1, d.name.clone()));
                 }
+            }
+
+            let mut clear = tx.prepare(
+                "WITH RECURSIVE a(id) AS (SELECT ?1 UNION SELECT d.parent_id FROM dirs d JOIN a ON d.id=a.id
+                   WHERE d.parent_id IS NOT NULL)
+                 UPDATE dirs SET content_hash=NULL WHERE id IN a AND content_hash IS NOT NULL",
+            )?;
+            for id in &dirty {
+                clear.execute([id])?;
             }
 
             // Folders that disappeared, and their files.
@@ -617,7 +632,8 @@ fn recompute_dir(tx: &Transaction, id: i64) -> Result<()> {
     let fc: i64 = files.len() as i64 + dirs.iter().map(|d| d.3).sum::<i64>();
     let dc: i64 = dirs.len() as i64 + dirs.iter().map(|d| d.4).sum::<i64>();
     tx.execute(
-        "UPDATE dirs SET total_size=?2, file_count=?3, dir_count=?4, struct_sig=?5 WHERE id=?1",
+        "UPDATE dirs SET total_size=?2, file_count=?3, dir_count=?4, struct_sig=?5,
+           content_hash = CASE WHEN struct_sig IS ?5 THEN content_hash ELSE NULL END WHERE id=?1",
         params![id, total, fc, dc, &sig[..]],
     )?;
     Ok(())

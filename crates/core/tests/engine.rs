@@ -279,3 +279,27 @@ fn similar_folders_are_found() {
     assert!((p.similarity - 250_000.0 / 300_000.0).abs() < 1e-9);
     assert_eq!(p.a_only_files + p.b_only_files, 2);
 }
+
+#[test]
+fn edited_file_invalidates_folder_duplicate_without_recheck() {
+    let mut fx = fixture();
+    for top in ["A", "B"] {
+        write(&fx.root.join(top).join("x.bin"), &bytes(40, 30_000));
+        write(&fx.root.join(top).join("sub/y.bin"), &bytes(41, 30_000));
+    }
+    let d = index(&fx, "T").dupes.unwrap();
+    assert_eq!(d.dir_groups, 1);
+    // Same size, different content, no duplicate check afterwards.
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    write(&fx.root.join("B/sub/y.bin"), &bytes(42, 30_000));
+    fx.settings.find_dupes_after_scan = false;
+    let req = ScanRequest {
+        roots: vec![fx.root.clone()],
+        find_dupes: Some(false),
+        volume_override: Some(VolumeInfo::for_folder(&fx.root, "T")),
+    };
+    scan::run(&fx.db, &fx.settings, &req, &|_| {}, &AtomicBool::new(false)).unwrap();
+    let db = Db::open(&fx.db).unwrap();
+    let g = stats::groups(&db, &GroupQuery { kind: Some("dir".into()), ..Default::default() }).unwrap();
+    assert!(g.is_empty(), "stale folder duplicate: {g:?}");
+}
