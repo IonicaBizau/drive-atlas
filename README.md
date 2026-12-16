@@ -89,7 +89,13 @@ How it stays fast:
   cores (≈ 1.1 GB/s here, 2× faster than multi-threaded mmap, which causes scattered page faults).
 - 16 reader threads per SSD (measured sweet spot; 64 is 2× slower due to kernel contention), 2 per HDD.
 
-## Install / build
+## Download
+
+Grab the installer for your OS from the [latest release](https://github.com/IonicaBizau/drive-atlas/releases/latest)
+(macOS Apple Silicon & Intel `.dmg`, Windows `.msi`/`.exe`, Linux `.deb`/`.AppImage`).
+The macOS build isn't notarized yet — right-click the app and choose **Open** the first time.
+
+## Build from source
 
 Requirements: [Rust](https://rustup.rs) (stable), Node.js 18+, and the
 [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS
