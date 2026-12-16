@@ -249,7 +249,7 @@ pub fn categories(db: &Db, volume_id: Option<i64>) -> Result<Vec<CategoryStat>> 
         by.get_mut(category_of(&ext)).unwrap().wasted += r.get::<_, i64>(1)?;
     }
     let mut v: Vec<CategoryStat> = by.into_values().filter(|c| c.files > 0).collect();
-    v.sort_by(|a, b| b.bytes.cmp(&a.bytes));
+    v.sort_by_key(|c| std::cmp::Reverse(c.bytes));
     Ok(v)
 }
 
@@ -346,7 +346,7 @@ pub fn file_list(db: &Db, q: &FileListQuery) -> Result<Vec<Item>> {
             q.limit + q.offset
         );
         items.extend(db.conn.prepare(&sql)?.query_map([], |r| dir_item(&ctx, r))?.collect::<rusqlite::Result<Vec<_>>>()?);
-        items.sort_by(|a, b| b.size.cmp(&a.size));
+        items.sort_by_key(|i| std::cmp::Reverse(i.size));
     }
     Ok(items.into_iter().skip(q.offset as usize).take(q.limit as usize).collect())
 }
@@ -568,7 +568,7 @@ pub fn similar_folders(db: &Db, min_similarity: f64, limit: usize) -> Result<Vec
         }
     }
     let mut cand: Vec<((i64, i64), (i64, i64))> = pairs.into_iter().filter(|(_, (n, _))| *n >= 3).collect();
-    cand.sort_by(|a, b| b.1 .1.cmp(&a.1 .1));
+    cand.sort_by_key(|c| std::cmp::Reverse(c.1 .1));
     cand.truncate(limit * 8);
 
     let ctx = Ctx::new(db)?;

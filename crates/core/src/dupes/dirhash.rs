@@ -43,7 +43,7 @@ pub fn compute(db: &mut Db) -> Result<()> {
     let mut cand: Vec<usize> = (0..dirs.len())
         .filter(|&i| {
             let d = &dirs[i];
-            d.total > 0 && d.sig.as_deref().map_or(false, |s| sig_count[s] > 1)
+            d.total > 0 && d.sig.as_deref().is_some_and(|s| sig_count[s] > 1)
         })
         .collect();
     let mut children: HashMap<i64, Vec<usize>> = HashMap::new();
@@ -57,7 +57,8 @@ pub fn compute(db: &mut Db) -> Result<()> {
     }
 
     // Files of candidate folders.
-    let mut files: HashMap<i64, Vec<(String, Option<Vec<u8>>)>> = HashMap::new();
+    type NamedHashes = Vec<(String, Option<Vec<u8>>)>;
+    let mut files: HashMap<i64, NamedHashes> = HashMap::new();
     {
         let tx = db.conn.transaction()?;
         tx.execute_batch(

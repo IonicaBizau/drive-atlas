@@ -20,7 +20,7 @@ pub fn partial(path: &Path, size: u64) -> io::Result<(Vec<u8>, Option<Vec<u8>>)>
     if size <= SMALL {
         let data = std::fs::read(path)?;
         if data.len() as u64 != size {
-            return Err(io::Error::new(io::ErrorKind::Other, "file changed since indexing"));
+            return Err(io::Error::other("file changed since indexing"));
         }
         let full = blake3::hash(&data);
         return Ok((full.as_bytes()[..16].to_vec(), Some(full.as_bytes().to_vec())));

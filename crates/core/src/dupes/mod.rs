@@ -112,6 +112,7 @@ pub fn run(
 
     // Hard links are the same file, never duplicates of each other.
     let mut seen: HashMap<(i64, u64), usize> = HashMap::new();
+    #[allow(clippy::needless_range_loop)] // `cands[i]` is mutated in the loop
     for i in 0..cands.len() {
         if cands[i].inode != 0 {
             if let Some(&rep) = seen.get(&(cands[i].vol, cands[i].inode)) {
@@ -254,7 +255,8 @@ fn hash_pass(
         per_vol.entry(cands[i].vol).or_default().push(i);
     }
     let shared: &[Cand] = cands;
-    let results: Vec<(usize, std::io::Result<(Vec<u8>, Option<Vec<u8>>)>)> =
+    type HashResult = std::io::Result<(Vec<u8>, Option<Vec<u8>>)>;
+    let results: Vec<(usize, HashResult)> =
         std::thread::scope(|s| {
             s.spawn(|| {
                 while !finished.load(Relaxed) {

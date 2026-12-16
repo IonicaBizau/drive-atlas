@@ -415,7 +415,9 @@ impl Db {
             let mut kept_parents: Vec<i64> = Vec::new();
             // Existing folders whose files changed: their folder hashes are stale.
             let mut dirty: std::collections::HashSet<i64> = std::collections::HashSet::new();
-            let mut stack: Vec<(&DirNode, Option<i64>, String, usize, String, Option<i64>)> =
+            // (node, parent id, rel path, depth, name, containing package)
+            type Frame<'a> = (&'a DirNode, Option<i64>, String, usize, String, Option<i64>);
+            let mut stack: Vec<Frame> =
                 vec![(tree, parent, root_rel.to_string(), parts.len(), root_name, root_pkg)];
             while let Some((node, parent_id, path, depth, name, pkg)) = stack.pop() {
                 let existed = old_dirs.contains_key(&path);
@@ -696,7 +698,7 @@ impl Db {
         let mounts = self.online_mounts()?;
         let mut out = Vec::new();
         for (vol, mount) in mounts {
-            if ids.map_or(true, |ids| ids.contains(&vol)) {
+            if ids.is_none_or(|ids| ids.contains(&vol)) {
                 for r in self.roots(vol)? {
                     out.push(crate::util::abs_path(&mount, &r));
                 }
