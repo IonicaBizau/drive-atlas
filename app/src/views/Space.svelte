@@ -24,7 +24,7 @@
 
   $effect(() => {
     ui.version;
-    api.overview().then((o) => {
+    api.summary().then((o) => {
       vols = o.volumes;
       if (ui.space.volumeId === null && o.volumes.length) {
         ui.space.volumeId = [...o.volumes].sort((a, b) => b.indexed_bytes - a.indexed_bytes)[0].id;

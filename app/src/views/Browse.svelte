@@ -11,7 +11,7 @@
 
   $effect(() => {
     ui.version;
-    api.overview().then((o) => (vols = o.volumes));
+    api.summary().then((o) => (vols = o.volumes));
   });
 
   $effect(() => {

@@ -94,6 +94,19 @@ export interface Overview {
   junk: JunkStat[];
 }
 
+export interface Summary {
+  volumes: VolumeStat[];
+  total_files: number;
+  total_bytes: number;
+  wasted_bytes: number;
+  wasted_file_bytes: number;
+  wasted_dir_bytes: number;
+  file_groups: number;
+  dir_groups: number;
+}
+
+export const CATEGORIES = ["Videos", "Photos", "Audio", "Archives", "Documents", "Disk images & installers", "Code", "Other"];
+
 export interface MountedVolume {
   key: string;
   label: string;
@@ -223,6 +236,7 @@ export interface TrashOutcome {
 
 export const api = {
   overview: () => invoke<Overview>("overview"),
+  summary: () => invoke<Summary>("summary"),
   onlineStatus: () => invoke<{ id: number; label: string; online: boolean }[]>("online_status"),
   mountedVolumes: () => invoke<MountedVolume[]>("mounted_volumes"),
   groups: (q: GroupQuery) => invoke<Group[]>("groups", { q }),

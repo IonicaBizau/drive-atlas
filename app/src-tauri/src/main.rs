@@ -91,6 +91,18 @@ async fn overview(app: AppHandle) -> Res<stats::Overview> {
 }
 
 #[tauri::command]
+async fn summary(app: AppHandle) -> Res<stats::Summary> {
+    let mut o = read(&app, |db, _| stats::summary(db)).await?;
+    if demo() {
+        for v in &mut o.volumes {
+            v.row.mount_point = format!("/Volumes/{}", v.row.label);
+            v.display_root = v.row.mount_point.clone();
+        }
+    }
+    Ok(o)
+}
+
+#[tauri::command]
 async fn mounted_volumes(app: AppHandle) -> Res<Vec<MountedVolume>> {
     read(&app, |db, _| {
         if demo() {
@@ -322,6 +334,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             overview,
+            summary,
             mounted_volumes,
             online_status,
             groups,

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { api, type SearchResult, type VolumeStat } from "../lib/api";
+  import { api, CATEGORIES, type SearchResult, type VolumeStat } from "../lib/api";
   import { count, debounce } from "../lib/format";
   import { toast, ui } from "../lib/state.svelte";
   import ItemRow from "../components/ItemRow.svelte";
@@ -15,11 +15,10 @@
   let sort = $state("relevance");
   let busy = $state(false);
 
-  const CATS = ["Videos", "Photos", "Audio", "Archives", "Documents", "Disk images & installers", "Code", "Other"];
 
   $effect(() => {
     ui.version;
-    api.overview().then((o) => (vols = o.volumes));
+    api.summary().then((o) => (vols = o.volumes));
   });
 
   const hasFilter = $derived(volumeId !== null || online !== null || category !== null || onlyDupes || minSize !== null);
@@ -94,7 +93,7 @@
     </div>
     <select bind:value={category}>
       <option value={null}>Any type</option>
-      {#each CATS as c}<option value={c}>{c}</option>{/each}
+      {#each CATEGORIES as c}<option value={c}>{c}</option>{/each}
     </select>
     <select bind:value={minSize}>
       <option value={null}>Any size</option>

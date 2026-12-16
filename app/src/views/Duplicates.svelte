@@ -1,6 +1,6 @@
 <script lang="ts">
   import { SvelteMap } from "svelte/reactivity";
-  import { api, type Group, type Item, type Overview } from "../lib/api";
+  import { api, CATEGORIES, type Group, type Item, type Summary } from "../lib/api";
   import { bytes, count, debounce, plural } from "../lib/format";
   import { toast, ui } from "../lib/state.svelte";
   import { trashItems } from "../lib/actions";
@@ -11,7 +11,7 @@
 
   const PAGE = 40;
   let groups = $state<Group[]>([]);
-  let ov = $state<Overview | null>(null);
+  let ov = $state<Summary | null>(null);
   let loading = $state(false);
   let done = $state(false);
   let q = $state("");
@@ -66,7 +66,7 @@
     minSize;
     simMin;
     load(true);
-    api.overview().then((o) => (ov = o));
+    api.summary().then((o) => (ov = o));
   });
   const reloadDebounced = debounce(() => load(true), 200);
 
@@ -164,7 +164,7 @@
     </select>
     <select bind:value={ui.dupes.category}>
       <option value={null}>All types</option>
-      {#each ov?.categories ?? [] as c}<option value={c.name}>{c.name}</option>{/each}
+      {#each CATEGORIES as c}<option value={c}>{c}</option>{/each}
     </select>
     <select bind:value={minSize}>
       <option value={null}>Any size</option>

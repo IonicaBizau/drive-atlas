@@ -12,7 +12,7 @@
   $effect(() => {
     ui.version;
     api.mountedVolumes().then((m) => (mounted = m));
-    api.overview().then((o) => (indexed = o.volumes));
+    api.summary().then((o) => (indexed = o.volumes));
   });
 
   const pickedRoots = $derived(mounted.filter((m) => picked[m.key]).map((m) => m.mount_point));

@@ -28,7 +28,7 @@
 
   $effect(() => {
     ui.version;
-    api.overview().then((o) => {
+    api.summary().then((o) => {
       stats = { wasted: o.wasted_bytes, drives: o.volumes.length, online: o.volumes.filter((v) => v.online).length };
     }).catch(() => {});
   });
@@ -40,7 +40,7 @@
       if (s.scan)
         api.startScan([s.scan]).then(() => (ui.job = { kind: "scan", progress: null, started: Date.now() }));
       if (s.view === "browse" && s.query) {
-        api.overview().then((o) => {
+        api.summary().then((o) => {
           const v = o.volumes.find((v) => v.label === s.query);
           if (v) ui.browse = { dirId: null, volumeId: v.id };
           ui.searchQuery = "";

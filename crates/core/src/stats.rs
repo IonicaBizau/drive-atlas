@@ -68,7 +68,20 @@ pub struct JunkStat {
     pub bytes: i64,
 }
 
-pub fn overview(db: &Db) -> Result<Overview> {
+#[derive(Serialize, Debug)]
+pub struct Summary {
+    pub volumes: Vec<VolumeStat>,
+    pub total_files: i64,
+    pub total_bytes: i64,
+    pub wasted_bytes: i64,
+    pub wasted_file_bytes: i64,
+    pub wasted_dir_bytes: i64,
+    pub file_groups: i64,
+    pub dir_groups: i64,
+}
+
+/// Cheap: drives with indexed totals and duplicate totals (no per-file scans).
+pub fn summary(db: &Db) -> Result<Summary> {
     let ctx = Ctx::new(db)?;
     let mut idx: HashMap<i64, (i64, i64, i64)> = HashMap::new();
     {
@@ -81,6 +94,43 @@ pub fn overview(db: &Db) -> Result<Overview> {
             idx.insert(r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?));
         }
     }
+    let volumes: Vec<VolumeStat> = db
+        .volumes()?
+        .into_iter()
+        .map(|row| {
+            let (b, f, d) = idx.get(&row.id).copied().unwrap_or_default();
+            VolumeStat {
+                online: ctx.mounts.contains_key(&row.id),
+                display_root: display_root(std::path::Path::new(&row.mount_point)).to_string_lossy().into_owned(),
+                indexed_bytes: b,
+                indexed_files: f,
+                indexed_dirs: d,
+                dupe_bytes: 0,
+                row,
+            }
+        })
+        .collect();
+    let (wf, wd, fg, dg): (i64, i64, i64, i64) = db.conn.query_row(
+        "SELECT COALESCE(SUM(CASE WHEN kind='file' THEN wasted END),0), COALESCE(SUM(CASE WHEN kind='dir' THEN wasted END),0),
+                COALESCE(SUM(kind='file'),0), COALESCE(SUM(kind='dir'),0) FROM dupe_groups",
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+    )?;
+    Ok(Summary {
+        total_files: volumes.iter().map(|v| v.indexed_files).sum(),
+        total_bytes: volumes.iter().map(|v| v.indexed_bytes).sum(),
+        volumes,
+        wasted_bytes: wf + wd,
+        wasted_file_bytes: wf,
+        wasted_dir_bytes: wd,
+        file_groups: fg,
+        dir_groups: dg,
+    })
+}
+
+pub fn overview(db: &Db) -> Result<Overview> {
+    let ctx = Ctx::new(db)?;
+    let sum = summary(db)?;
 
     // Walk all duplicate entries once: reclaimable-now and per-volume waste.
     let mut reclaim_now = 0i64;
@@ -127,32 +177,10 @@ pub fn overview(db: &Db) -> Result<Overview> {
         flush(&cur, online_uncovered, &mut reclaim_now);
     }
 
-    let volumes: Vec<VolumeStat> = db
-        .volumes()?
-        .into_iter()
-        .map(|row| {
-            let online = ctx.mounts.get(&row.id);
-            let (b, f, d) = idx.get(&row.id).copied().unwrap_or_default();
-            VolumeStat {
-                online: online.is_some(),
-                display_root: display_root(std::path::Path::new(&row.mount_point))
-                    .to_string_lossy()
-                    .into_owned(),
-                indexed_bytes: b,
-                indexed_files: f,
-                indexed_dirs: d,
-                dupe_bytes: vol_waste.get(&row.id).copied().unwrap_or(0),
-                row,
-            }
-        })
-        .collect();
-
-    let (wf, wd, fg, dg): (i64, i64, i64, i64) = db.conn.query_row(
-        "SELECT COALESCE(SUM(CASE WHEN kind='file' THEN wasted END),0), COALESCE(SUM(CASE WHEN kind='dir' THEN wasted END),0),
-                COALESCE(SUM(kind='file'),0), COALESCE(SUM(kind='dir'),0) FROM dupe_groups",
-        [],
-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-    )?;
+    let mut volumes = sum.volumes;
+    for v in &mut volumes {
+        v.dupe_bytes = vol_waste.get(&v.row.id).copied().unwrap_or(0);
+    }
 
     let categories = categories(db, None)?;
     let top_groups = groups(
@@ -162,16 +190,16 @@ pub fn overview(db: &Db) -> Result<Overview> {
     let junk = junk(db)?;
 
     Ok(Overview {
-        total_files: volumes.iter().map(|v| v.indexed_files).sum(),
-        total_bytes: volumes.iter().map(|v| v.indexed_bytes).sum(),
+        total_files: sum.total_files,
+        total_bytes: sum.total_bytes,
         total_dirs: volumes.iter().map(|v| v.indexed_dirs).sum(),
         volumes,
-        wasted_bytes: wf + wd,
-        wasted_file_bytes: wf,
-        wasted_dir_bytes: wd,
+        wasted_bytes: sum.wasted_bytes,
+        wasted_file_bytes: sum.wasted_file_bytes,
+        wasted_dir_bytes: sum.wasted_dir_bytes,
         reclaim_now_bytes: reclaim_now,
-        file_groups: fg,
-        dir_groups: dg,
+        file_groups: sum.file_groups,
+        dir_groups: sum.dir_groups,
         categories,
         top_groups,
         junk,
